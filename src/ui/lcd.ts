@@ -51,7 +51,7 @@ export function lcd() {
           const code = h('span', { class: 'code' }, ...(codes && !long ? [...s.code].map(segment) : []));
           segments.push(...(code.children as unknown as HTMLElement[]));
           n += Math.max(0.78, codes && !long ? units(s.code) * 0.09 : 0) + 0.22;
-          return h('span', { class: `col${slips.includes(at++) ? ' slip' : ''}` }, h('b', {}, hide ? '?' : label(s.text)), code);
+          return h('span', { class: `col${slips.includes(at++) ? ' slip' : ''}`, 'data-code': s.code }, h('b', {}, hide ? '?' : label(s.text)), code);
         })));
       });
       // an answer is all lit, a question lights up as it plays
@@ -103,10 +103,14 @@ export function lcd() {
     },
 
     /** What is being keyed right now, drawn to the same scale as the code above it. */
-    keyed(lengths: number[], dit: number) {
-      while (mine.children.length > lengths.length) mine.lastChild!.remove();
-      while (mine.children.length < lengths.length) mine.append(h('i'));
-      lengths.forEach((l, i) => ((mine.children[i] as HTMLElement).style.width = `${Math.min(l / dit, 9).toFixed(2)}em`));
+    keyed(code: string) {
+      mine.replaceChildren(...[...code].map(segment));
+    },
+
+    /** Puts the code under one letter that went up without it. */
+    reveal(i: number) {
+      const { dataset: { code = '' }, lastElementChild: under } = glyphs.querySelectorAll<HTMLElement>('.col')[i];
+      under!.replaceChildren(...[...code].map(segment));
     },
 
     mark(i: number, as: 'sent' | 'slip' | 'next') {

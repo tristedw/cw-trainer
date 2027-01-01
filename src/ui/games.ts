@@ -175,7 +175,7 @@ export const falling = (byKey: boolean) => cabinet({
       requestAnimationFrame(tick);
     };
 
-    const pad = byKey ? keypad({ onChar: (c) => hit(c.text) }) : undefined;
+    const pad = byKey ? keypad({ onChar: (c) => hit(c.text), wanted: () => blocks.map((b) => encode(b.char).words[0][0].code) }) : undefined;
     const keys = byKey ? undefined : board([...mine()].sort(), { onPress: hit });
     f.body.append(pad?.el ?? keys!.el);
     requestAnimationFrame(tick);

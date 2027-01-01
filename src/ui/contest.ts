@@ -5,9 +5,10 @@ import { fx } from '../audio/fx';
 import { Player } from '../audio/player';
 import { Contest, type ContestSetup, type LogEntry, type Style, type Transmission } from '../core/contest';
 import { countryOf } from '../core/content';
+import { encode } from '../core/morse';
 import { CALL } from '../settings';
 import { bigPlay, ending, frame, touched, type Ending } from './desk';
-import { button, go, h, iconButton, slider, type View } from './dom';
+import { button, go, h, iconButton, marks, slider, type View } from './dom';
 import { icon } from './icons';
 import { keypad } from './keypad';
 import { news, scorer } from './score';
@@ -98,7 +99,6 @@ export function contestRun({ setup, exit, steps, at, goal, coach, after }: Run) 
     /** What the big button does right now. */
     function step(): { does: string; text: string; go: () => void } {
       const his = hisCall();
-      if (byKey) return { does: '', text: 'Log it', go: () => (his && nr.value.trim() ? write() : (his ? nr : call).focus()) };
       if (!his) return { does: 'Call for anyone', text: `CQ TEST ${setup.myCall}`, go: cq };
       if (nr.value.trim()) return { does: 'Thank them and log it', text: `TU ${setup.myCall}`, go: thank };
       if (called === his) return { does: 'Ask them to repeat', text: again, go: () => void transmit(again) };
@@ -127,13 +127,38 @@ export function contestRun({ setup, exit, steps, at, goal, coach, after }: Run) 
       paint();
       const el = line('me', text);
       el.classList.add('live');
-      await new Promise<void>((end) => void voice.play(compose(text, { charWpm: setup.wpm, overallWpm: setup.wpm }), settings.pitch, end));
+      await new Promise<void>((end) => byKey ? byHand(el, text, end) : void voice.play(compose(text, { charWpm: setup.wpm, overallWpm: setup.wpm }), settings.pitch, end));
       if (over) return;
       el.classList.remove('live');
       sending = false;
       band.mute(false);
       sim.sent(text, now());
       paint();
+    }
+    // by hand, the message waits on the display and each letter lights up once it's sent
+    let codes: string[] = [];
+    let letterDone: (good: boolean) => void = () => {};
+    function byHand(el: HTMLElement, text: string, end: () => void) {
+      const words = encode(text).words;
+      const letters = words.flat();
+      const spots = letters.map((s) => h('span', {}, s.text));
+      const help = h('span', { class: 'help' });
+      let at = 0;
+      let n = 0;
+      el.classList.add('by-hand');
+      el.replaceChildren(h('span', {}, ...words.flatMap((w, i) => [i ? ' ' : '', ...w.map(() => spots[n++])])), help);
+      const move = () => {
+        codes = at < letters.length ? [letters[at].code] : [];
+        spots.forEach((s, i) => (s.className = i < at ? 'sent' : i === at ? 'next' : ''));
+      };
+      letterDone = (good) => {
+        help.replaceChildren(good ? '' : marks(letters[at].code));
+        if (!good) return;
+        at++;
+        move();
+        if (!codes.length) end();
+      };
+      move();
     }
     function cutOff() {
       if (!sending || byKey) return;
@@ -183,34 +208,10 @@ export function contestRun({ setup, exit, steps, at, goal, coach, after }: Run) 
     // the keys every contest logger uses
     const keys: Record<string, () => void> = { F1: cq, F2: answer, F3: thank, F4: repeat, F5: () => void transmit(sim.mine()), F8: skip };
 
-    // by key, a message ends after about a second of nothing
-    let typed = '';
-    let quiet = 0;
-    let mine: HTMLElement | undefined;
     const pad = byKey ? keypad({
-      onDown: () => {
-        clearTimeout(quiet);
-        if (sending) return;
-        sending = true;
-        sim.startSending();
-        band.mute(true);
-        mine = line('me');
-        mine.classList.add('live');
-      },
-      onChar: (c) => {
-        typed += c.text;
-        if (mine) mine.textContent = typed;
-        clearTimeout(quiet);
-        quiet = window.setTimeout(() => {
-          sending = false;
-          band.mute(false);
-          mine?.classList.remove('live');
-          sim.sent(typed, now());
-          typed = '';
-          paint();
-        }, Math.max(700, (8 * 1200) / settings.sendWpm));
-      },
-      onSpace: () => (typed += ' '),
+      onDown: () => !sending && step().go(),
+      wanted: () => (sending ? codes : []),
+      onChar: (c) => letterDone(codes.includes(c.code)),
     }) : undefined;
 
     const cc = iconButton('captions', 'Show what they send', () => {
@@ -237,7 +238,7 @@ export function contestRun({ setup, exit, steps, at, goal, coach, after }: Run) 
       });
     }
     f.body.replaceChildren(form, pad?.el ?? '', h('div', { class: 'row center' },
-      byKey ? '' : button('Again?', () => !sending && repeat(), '', 'again'), byKey ? '' : button('Skip them', () => !sending && skip(), '', 'close'), cc, hand, button('Finish', () => finish(), '', 'stop')));
+      button('Again?', () => !sending && repeat(), '', 'again'), button('Skip them', () => !sending && skip(), '', 'close'), cc, hand, button('Finish', () => finish(), '', 'stop')));
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return cutOff();
@@ -256,7 +257,6 @@ export function contestRun({ setup, exit, steps, at, goal, coach, after }: Run) 
     close = () => {
       over = true;
       clearInterval(ticker);
-      clearTimeout(quiet);
       timers.forEach((id) => clearTimeout(id));
       window.removeEventListener('keydown', onKey);
       pad?.close();

@@ -6,7 +6,7 @@ export interface Settings {
   charWpm: number;
   overallWpm: number;
   pitch: number;
-  /** Speed of the paddles, and what the tap key expects at first */
+  /** How long your own dits and dahs sound */
   sendWpm: number;
   /** Everything, 0 to 100 */
   volume: number;
@@ -21,7 +21,6 @@ export interface Settings {
   lamp: boolean;
   /** Buzz the tone on phones that can */
   buzz: boolean;
-  key: 'straight' | 'paddle';
   myCall: string;
   myName: string;
   myRegion: string;
@@ -31,7 +30,7 @@ export interface Settings {
   fx: boolean;
 }
 
-export const DEFAULTS: Settings = { text: 'CQ CQ DE VE7TXK K', charWpm: 25, overallWpm: 10, pitch: 600, sendWpm: 15, volume: 50, keyVolume: 80, gap: 0, textSize: 100, theme: 'auto', lamp: false, buzz: false, key: 'straight', myCall: 'VE7TXK', myName: 'TRISTAN', myRegion: 'BC', goal: 200, fx: true };
+export const DEFAULTS: Settings = { text: 'CQ CQ DE VE7TXK K', charWpm: 25, overallWpm: 10, pitch: 600, sendWpm: 20, volume: 50, keyVolume: 80, gap: 0, textSize: 100, theme: 'auto', lamp: false, buzz: false, myCall: 'VE7TXK', myName: 'TRISTAN', myRegion: 'BC', goal: 200, fx: true };
 
 export const LIMITS = {
   charWpm: [15, 50],
@@ -79,7 +78,6 @@ export function parseSettings(json: string | null): Settings {
     fx: saved.fx !== false,
     lamp: saved.lamp === true,
     buzz: saved.buzz === true,
-    key: saved.key === 'paddle' ? 'paddle' : 'straight',
     myCall: typeof saved.myCall === 'string' && CALL.test(saved.myCall) ? saved.myCall : DEFAULTS.myCall,
   };
 }

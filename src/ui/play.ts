@@ -111,7 +111,6 @@ function freeKey(): View {
     onChar: (c) => {
       sent = (sent + (c.text === '*' ? '?' : label(c.text))).slice(-10);
       f.lcd.show(sent, { codes: false });
-      f.lcd.corner.replaceChildren(h('b', {}, `${Math.round(1.2 / pad.reader.dit)} wpm`));
       f.tell(label(c.text), true);
     },
     onSpace: () => (sent += ' '),

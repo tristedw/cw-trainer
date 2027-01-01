@@ -28,7 +28,7 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Contest.** Call CQ and work whoever answers. One big button always says what it's about to send, and the first two contacts are captioned. Set the speed, number of callers, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
 
-**Your key.** Tap, click or hold space for a straight key, or use two pads as iambic paddles. Your sending is decoded and you get told what was off, like dahs that run short.
+**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. How long you hold them doesn't matter, and a letter is done on its last dit or dah.
 
 **Settings.** Volume for the band and your own sidetone, pitch, letter and overall speed, light, dark and high contrast colours, text size, extra answer time, and a lamp or vibration that follows the tone.
 
@@ -52,7 +52,7 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 
 **Audio.** JavaScript timers drift by more than a fast dit can take, so none are used for keying. The whole message goes onto the Web Audio clock before the first dit and the browser's audio thread does the rest. Each edge is a 5 ms raised cosine, since switching a tone on instantly makes a click.
 
-**Reading your key.** Nobody sends at exactly the speed they picked, so the reader keeps a running idea of how long your dits and dahs are and splits marks and gaps from that.
+**Reading your sending.** The app knows which letter it asked for, so it checks each dit and dah as it lands and never has to guess from a pause. Only free sending, where anything goes, uses a short rest to end a letter.
 
 **Contest.** The simulator has no audio or page code in it. It takes text and the time, and gives back who sends what and when. Random choices come from a seeded generator, so a whole run can be replayed in a test.
 
@@ -62,7 +62,7 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 
 | Path | What it is |
 | --- | --- |
-| `src/core` | Morse table, timing, course, key reader, contest, XP and progress. No browser code in it, so the tests run in node |
+| `src/core` | Morse table, timing, course, sending, contest, XP and progress. No browser code in it, so the tests run in node |
 | `src/audio` | Tone playback, sidetone, band noise and game sounds |
 | `src/ui` | Pages, drills, games and the display |
 | `public/sw.js` | Keeps it working offline |
