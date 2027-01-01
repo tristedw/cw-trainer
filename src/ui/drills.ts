@@ -13,9 +13,9 @@ import { keypad, type Keyed } from './keypad';
 const random = Math.random;
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The extra time between questions from settings. */
-const breathe = () => pause(settings.gap * 1000);
+const breathe = (desk: Desk) => pause((desk.gap ?? settings.gap) * 1000);
 const codeOf = (char: string) => encode(char).words[0][0].code;
-const speed = (desk: Desk) => ({ charWpm: Math.max(settings.charWpm, desk.wpm), overallWpm: desk.wpm });
+const speed = (desk: Desk) => ({ charWpm: Math.max(desk.charWpm ?? settings.charWpm, desk.wpm), overallWpm: desk.wpm });
 const result = (right: number, total: number, missed: string[], need: number): Result => ({ right, total, missed: [...new Set(missed)], pass: right / total >= need });
 const shuffle = <T>(list: T[]) => list.map((v) => [random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 
@@ -102,7 +102,7 @@ export const meet = (chars: string[]): Drill => (desk) => {
     keys.set();
     keys.set('right', c);
     await pause(500);
-    await breathe();
+    await breathe(desk);
   }
 
   void (async () => {
@@ -132,9 +132,11 @@ interface HearOptions {
    */
   mode: 'fill' | 'count' | 'once' | 'strikes';
   count?: number;
+  /** The button that gives it away a bit at a time */
+  hints?: boolean;
 }
 
-export const hear = ({ pool, focus = [], mode, count = 20 }: HearOptions): Drill => (desk) => {
+export const hear = ({ pool, focus = [], mode, count = 20, hints: allowed = true }: HearOptions): Drill => (desk) => {
   // mixing in every letter so far would take all day, the shakiest few will do
   const rest = pool.filter((c) => !focus.includes(c)).sort((a, b) => weight(progress, b) - weight(progress, a));
   const asking = mode === 'fill' && focus.length ? [...focus, ...rest.slice(0, 7)] : pool;
@@ -157,7 +159,7 @@ export const hear = ({ pool, focus = [], mode, count = 20 }: HearOptions): Drill
   const hintButton = button('Hint', () => void hint(), '', 'hint');
   desk.body.append(keys.el, h('div', { class: 'row center' },
     button('Again', () => void replay(), '', 'again'),
-    mode === 'once' ? button("Don't know", () => press.push('')) : mode === 'strikes' ? '' : hintButton));
+    mode === 'once' ? button("Don't know", () => press.push('')) : mode === 'strikes' || !allowed ? '' : hintButton));
 
   const paint = () => levels.forEach((l, c) => keys.fill(c, l));
   const over = () => (mode === 'fill' ? [...levels.values()].every((l) => l >= 1) : mode === 'count' ? asked === count : asked > 0 && !deck.length);
@@ -259,7 +261,7 @@ export const hear = ({ pool, focus = [], mode, count = 20 }: HearOptions): Drill
       await question();
       if (!alive) return;
       desk.fill(mode === 'fill' ? [...levels.values()].reduce((a, b) => a + b, 0) / asking.length : asked / (mode === 'count' ? count : asked + deck.length));
-      await breathe();
+      await breathe(desk);
     }
     if (alive) desk.done(result(right, asked, missed, mode === 'count' ? 0.85 : 0));
   })();
@@ -271,12 +273,18 @@ export const hear = ({ pool, focus = [], mode, count = 20 }: HearOptions): Drill
   };
 };
 
-export const send = (pool: string[], focus: string[], count: number): Drill => (desk) => {
+export type Codes = 'new' | 'always' | 'never';
+
+/** Misses on one letter before it counts against you, and the share it takes to pass. */
+const SLIPS = 3;
+const SENT_OK = 0.6;
+
+export const send = (pool: string[], focus: string[], count: number, codes: Codes = 'new'): Drill => (desk) => {
   let alive = true;
   let asked = 0;
   let right = 0;
   let char = '';
-  let firstTry = true;
+  let tries = 0;
   let busy = false;
   const missed: string[] = [];
   const choose = chooser(pool, focus, 'sent');
@@ -285,39 +293,42 @@ export const send = (pool: string[], focus: string[], count: number): Drill => (
     button('Show me', () => show(true), '', 'ear')));
 
   /** The code stays up until they have it, then they are on their own. */
-  function show(codes: boolean) {
-    desk.lcd.show(char, { codes });
-    if (codes) void desk.lcd.play(compose(char, { charWpm: settings.sendWpm, overallWpm: settings.sendWpm }));
+  function show(code: boolean) {
+    desk.lcd.show(char, { codes: code });
+    if (code) void desk.lcd.play(compose(char, { charWpm: settings.sendWpm, overallWpm: settings.sendWpm }));
   }
   function next() {
     if (!alive) return;
-    if (asked === count) return desk.done(result(right, count, missed, 0.8));
+    if (asked === count) return desk.done(result(right, count, missed, SENT_OK));
     char = choose();
     desk.fill(asked++ / count);
-    firstTry = true;
+    tries = 0;
     busy = false;
     pad.clear();
     desk.tell(`Send ${label(char)}.`, true);
-    show(strength(progress.chars[char]?.sent) < 0.5);
+    show(codes === 'new' ? strength(progress.chars[char]?.sent) < 0.5 : codes === 'always');
   }
 
   async function check(c: Keyed) {
     if (busy) return;
     practiced();
     const good = c.code === codeOf(char);
-    if (firstTry) {
-      recordSent(progress, char, good);
-      desk.score.add(good);
-      if (good) right++;
-      else missed.push(char);
+    // fingers slip, so the first two misses on a letter are free
+    if (good && tries < SLIPS) {
+      recordSent(progress, char, true);
+      desk.score.add(true, { helped: tries > 0 });
+      right++;
+    } else if (!good && ++tries === SLIPS) {
+      recordSent(progress, char, false);
+      desk.score.add(false);
+      missed.push(char);
     }
-    firstTry = false;
     if (good) {
       busy = true;
       desk.lcd.tone('good');
       desk.tell(`${label(char)}, good.`, true);
       await pause(650);
-      await breathe();
+      await breathe(desk);
       return next();
     }
     busy = true;
@@ -338,13 +349,22 @@ export const send = (pool: string[], focus: string[], count: number): Drill => (
 };
 
 type TextStep = Extract<Step, { kind: 'copy' | 'sendText' }>;
+/** What a custom mode can change about working through texts. */
+export interface Texts {
+  make?: () => string;
+  /** The keys to answer with */
+  chars?: string[];
+  blind?: boolean;
+  codes?: Codes;
+}
 
-function texts(step: TextStep): () => string {
+function texts(step: TextStep, make?: () => string): () => string {
   const words = step.known ? wordsFrom(step.known, step.focus) : undefined;
   let last = '';
   return () => {
     let text = last;
-    while (text === last) text = makeText(step.text, random, words);
+    // someone's own list can be a single word
+    for (let i = 0; i < 20 && text === last; i++) text = make ? make() : makeText(step.text, random, words);
     return (last = text);
   };
 }
@@ -399,17 +419,17 @@ function catcher(desk: Desk, chars: string[], blind: boolean, onDone: (got: stri
 /** Which letters they got wrong, by position. */
 const slipsIn = (wanted: string, got: string) => [...squash(wanted)].flatMap((c, i) => (squash(got)[i] === c ? [] : [i]));
 
-export const copy = (step: TextStep): Drill => (desk) => {
+export const copy = (step: TextStep, custom: Texts = {}): Drill => (desk) => {
   let alive = true;
   let asked = 0;
   let right = 0;
   let text = '';
   let open = false;
   const missed: string[] = [];
-  const choose = texts(step);
+  const choose = texts(step, custom.make);
   // real calls and reports don't tell you how long they are
-  const blind = step.text === 'calls' || step.text === 'exchanges';
-  const box = catcher(desk, step.known?.filter((c) => c.length === 1) ?? PLAIN, blind, (got) => void check(got));
+  const blind = custom.blind ?? (step.text === 'calls' || step.text === 'exchanges');
+  const box = catcher(desk, custom.chars ?? step.known?.filter((c) => c.length === 1) ?? PLAIN, blind, (got) => void check(got));
   const play = () => desk.lcd.play(compose(text, speed(desk)));
   desk.body.append(box.el, h('div', { class: 'row center' }, button('Again', () => open && void play(), '', 'again'), button('Show me', box.giveUp, '', 'hint')));
 
@@ -448,7 +468,7 @@ export const copy = (step: TextStep): Drill => (desk) => {
       await play();
       await pause(1100);
     }
-    await breathe();
+    await breathe(desk);
     next();
   }
 
@@ -456,7 +476,7 @@ export const copy = (step: TextStep): Drill => (desk) => {
   return () => ((alive = false), box.close(), hush());
 };
 
-export const sendText = (step: TextStep): Drill => (desk) => {
+export const sendText = (step: TextStep, custom: Texts = {}): Drill => (desk) => {
   let alive = true;
   let asked = 0;
   let right = 0;
@@ -465,10 +485,10 @@ export const sendText = (step: TextStep): Drill => (desk) => {
   let letters: string[] = [];
   let at = 0;
   let slips = 0;
-  let slipped = false;
+  let tries = 0;
   let busy = false;
   const missed: string[] = [];
-  const choose = texts(step);
+  const choose = texts(step, custom.make);
   const pad = keypad({ onChar: (c) => void check(c), wanted: () => (busy ? [] : [wanted[at]]), live: desk.lcd.keyed, onDown: hush });
   desk.body.append(pad.el, h('div', { class: 'row center' },
     button('Show me', () => {
@@ -477,9 +497,11 @@ export const sendText = (step: TextStep): Drill => (desk) => {
     }, '', 'ear'),
     button('Start over', () => restart(), '', 'again')));
 
-  function restart(codes = !!step.known) {
+  const showing = custom.codes ? custom.codes !== 'never' : !!step.known;
+  function restart(codes = showing) {
     at = slips = 0;
-    slipped = busy = false;
+    tries = 0;
+    busy = false;
     const symbols = encode(text).words.flat();
     wanted = symbols.map((s) => s.code);
     letters = symbols.map((s) => s.text);
@@ -490,7 +512,7 @@ export const sendText = (step: TextStep): Drill => (desk) => {
 
   function next() {
     if (!alive) return;
-    if (asked === step.count) return desk.done(result(right, step.count, missed, 0.75));
+    if (asked === step.count) return desk.done(result(right, step.count, missed, SENT_OK));
     text = choose();
     desk.fill(asked++ / step.count);
     desk.tell(`Send ${text}.`, true);
@@ -503,32 +525,32 @@ export const sendText = (step: TextStep): Drill => (desk) => {
     const good = c.code === wanted[at];
     const letter = letters[at];
     desk.lcd.mark(at, good ? 'sent' : 'slip');
-    if (!slipped) {
+    if (!good) tries++;
+    if (good ? tries < SLIPS : tries === SLIPS) {
       recordSent(progress, letter === '=' ? '<BT>' : letter, good);
       saveProgress();
+      if (!good) slips++;
     }
     if (!good) {
       // the same letter again, with the code under it this time
-      if (!slipped) slips++;
-      slipped = true;
       desk.lcd.reveal(at);
       desk.lcd.keyed('');
       return desk.tell(`Not quite. Try ${letter} again.`, true);
     }
-    slipped = false;
+    tries = 0;
     desk.lcd.keyed('');
     desk.lcd.mark(++at, 'next');
     if (at < wanted.length) return;
     busy = true;
-    // one slip in something long is still good copy
-    const pass = slips <= Math.floor(wanted.length / 8);
+    // a letter in four can go wrong and it still reads fine
+    const pass = slips <= Math.ceil(wanted.length / 4);
     desk.score.add(pass);
     if (pass) right++;
     else missed.push(text);
     desk.lcd.tone('good');
     desk.tell(pass ? 'Good copy.' : `${slips} off.`, true);
     await pause(900);
-    await breathe();
+    await breathe(desk);
     if (busy) next();
   }
 
@@ -601,7 +623,7 @@ export const qso = (count: number): Drill => (desk) => {
   return () => ((alive = false), hush());
 };
 
-export const climb = (count: number): Drill => (desk) => {
+export const climb = (count: number, { step = 1, make, chars = PLAIN.filter((c) => /[A-Z0-9/]/.test(c)) }: { step?: number; make?: () => string; chars?: string[] } = {}): Drill => (desk) => {
   let alive = true;
   let asked = 0;
   let right = 0;
@@ -609,18 +631,18 @@ export const climb = (count: number): Drill => (desk) => {
   let best = 0;
   let text = '';
   const missed: string[] = [];
-  const box = catcher(desk, PLAIN.filter((c) => /[A-Z0-9/]/.test(c)), true, (got) => void check(got));
+  const box = catcher(desk, chars, true, (got) => void check(got));
   desk.body.append(box.el, h('div', { class: 'row center' }, button('Show me', box.giveUp, '', 'hint')));
   const dial = (move = '') => desk.lcd.corner.replaceChildren(h('b', { class: `speed ${move}` }, `${wpm} wpm`));
 
   function next() {
     if (!alive) return;
     if (asked === count) {
-      if (best > progress.topCall) progress.topCall = best;
+      if (!make && best > progress.topCall) progress.topCall = best;
       saveProgress();
       return desk.done({ ...result(right, count, missed, 0), pass: best >= 24, headline: `${best} wpm` });
     }
-    text = makeText('calls', random);
+    text = make ? make() : makeText('calls', random);
     desk.fill(asked++ / count);
     desk.tell(`${wpm} words a minute.`);
     box.ask();
@@ -630,7 +652,7 @@ export const climb = (count: number): Drill => (desk) => {
   async function check(got: string) {
     practiced();
     hush();
-    const good = squash(got) === text;
+    const good = squash(got) === squash(text);
     desk.lcd.show(text, { tone: good ? 'good' : 'bad', slips: good ? [] : slipsIn(text, got) });
     desk.tell(good ? `${text}, right.` : `It was ${text}.`, true);
     desk.score.add(good);
@@ -638,10 +660,10 @@ export const climb = (count: number): Drill => (desk) => {
       right++;
       best = Math.max(best, wpm);
     } else missed.push(text);
-    wpm = Math.max(10, Math.min(50, wpm + (good ? 1 : -1)));
+    wpm = Math.max(10, Math.min(50, wpm + (good ? step : -step)));
     dial(good ? 'up' : 'down');
     await pause(good ? 800 : 1700);
-    await breathe();
+    await breathe(desk);
     next();
   }
 

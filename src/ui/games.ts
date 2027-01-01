@@ -1,5 +1,5 @@
 import { compose, hush, practiced, progress, saveProgress, say, settings } from '../app';
-import { wordOfTheDay } from '../core/content';
+import { wordOf, wordOfTheDay } from '../core/content';
 import { LESSONS } from '../core/course';
 import { pace, WORD_SPEEDS } from '../core/game';
 import { dayKey, recordHeard, recordSent, seen, weight } from '../core/progress';
@@ -16,8 +16,7 @@ export const mine = () => {
   const s = seen(progress).filter((c) => c.length === 1 && /[A-Z0-9]/.test(c));
   return s.length >= 4 ? s : LESSONS[0].chars;
 };
-const choose = (not: string[] = []) => {
-  const pool = mine();
+const choose = (not: string[] = [], pool = mine()) => {
   const from = pool.filter((c) => !not.includes(c));
   return pickWeighted(Math.random, from.length ? from : pool, (c) => weight(progress, c));
 };
@@ -26,10 +25,12 @@ interface Game {
   title: string;
   /** Where the best score is kept */
   id: string;
+  /** A custom game: no best score, and a way back to the form */
+  change?: () => void;
   start: (f: Frame_, score: Scorer, end: (n: number, missed: string[]) => void) => () => void;
 }
 
-function cabinet({ title, id, start }: Game): View {
+function cabinet({ title, id, change, start }: Game): View {
   const f = frame({ exit: '#/play' });
   let stop: (() => void) | undefined;
   const clear = () => {
@@ -45,13 +46,13 @@ function cabinet({ title, id, start }: Game): View {
     f.hud.replaceChildren(score.el);
     stop = start(f, score, (n, missed) => {
       clear();
-      const best = progress.games[id] ?? 0;
-      if (n > best) progress.games[id] = n;
+      const best = change ? 0 : progress.games[id] ?? 0;
+      if (!change && n > best) progress.games[id] = n;
       saveProgress();
       f.fill(0);
       // stars against your own best, so there is always something to chase
       ending(f, { right: n, total: Math.max(n, best, 1), missed: [...new Set(missed)], pass: n > 0, headline: n > best && best ? `${n}, new best` : best ? `${n}, best ${Math.max(n, best)}` : String(n) }, score,
-        { passed: n > 0, buttons: [button('Again', run, 'primary big', 'again'), button('Done', go('#/play'))] });
+        { passed: n > 0, buttons: [button('Again', run, 'primary big', 'again'), change ? button('Change it', change, '', 'settings') : button('Done', go('#/play'))] });
     });
   }
   if (touched()) run();
@@ -66,7 +67,9 @@ interface Block { char: string; el: HTMLElement; born: number; fall: number }
 
 /** Blocks drop, clear them before they land. By ear they are blank and the
  * lowest one keeps sounding. By key they are labelled and you send them. */
-export const falling = (byKey: boolean) => cabinet({
+export interface Falling { chars: string[]; charWpm: number; lives: number; fall: number; every: number; faster: number }
+export const falling = (byKey: boolean, custom?: Falling, change?: () => void) => cabinet({
+  change,
   id: byKey ? 'fall-key' : 'fall',
   title: byKey ? 'Falling letters, by key' : 'Falling letters',
   start(f, score, end) {
@@ -78,7 +81,11 @@ export const falling = (byKey: boolean) => cabinet({
     let showing = progress.games[byKey ? 'fall-key' : 'fall'] ? 0 : 3;
     let blocks: Block[] = [];
     let cleared = 0;
-    let lives = 3;
+    const full = custom?.lives ?? 3;
+    let lives = full;
+    const letters = custom ? [...custom.chars] : undefined;
+    const charWpm = custom?.charWpm ?? settings.charWpm;
+    const easier = custom ? 1 : byKey ? 1.4 : 1;
     let now = 0;
     let last = performance.now();
     let nextAt = 0.3;
@@ -86,7 +93,7 @@ export const falling = (byKey: boolean) => cabinet({
     let sounding: Block | undefined;
     let heardAt = 0;
     let over = false;
-    const paintLives = () => f.lcd.corner.replaceChildren(...[0, 1, 2].map((i) => h('i', { class: `life${i < lives ? '' : ' lost'}` })), h('b', {}, String(cleared)));
+    const paintLives = () => f.lcd.corner.replaceChildren(...Array.from({ length: full }, (_, i) => h('i', { class: `life${i < lives ? '' : ' lost'}` })), h('b', {}, String(cleared)));
     paintLives();
 
     const lowest = () => blocks.reduce<Block | undefined>((a, b) => (!a || (now - b.born) / b.fall > (now - a.born) / a.fall ? b : a), undefined);
@@ -107,7 +114,7 @@ export const falling = (byKey: boolean) => cabinet({
           keys?.set();
           if (showing > 0) keys?.set('show', b.char);
         }
-        await say(compose(b.char, { charWpm: settings.charWpm, overallWpm: settings.charWpm }));
+        await say(compose(b.char, { charWpm, overallWpm: charWpm }));
         for (let i = 0; i < 12 && !over && blocks.includes(b); i++) await new Promise((r) => setTimeout(r, 80));
       }
     }
@@ -130,7 +137,8 @@ export const falling = (byKey: boolean) => cabinet({
       if (targets.length) showing--;
       targets.forEach((b) => drop(b, 'hit'));
       cleared += targets.length;
-      score.add(targets.length > 0, { seconds: byKey ? undefined : now - heardAt });
+      // a fumbled letter on the key just doesn't hit anything
+      if (targets.length || !byKey) score.add(targets.length > 0, { seconds: byKey ? undefined : now - heardAt });
       if (targets.length > 1) score.bonus(10 * (targets.length - 1));
       if (!targets.length && !byKey) keys?.set('wrong', char);
       paintLives();
@@ -155,15 +163,16 @@ export const falling = (byKey: boolean) => cabinet({
       // a hidden tab pauses the game
       now += Math.min((t - last) / 1000, 0.1);
       last = t;
-      const speed = pace(cleared);
+      const quicker = custom ? (1 - custom.faster / 100) ** cleared : 1;
+      const speed = custom ? { fall: custom.fall * quicker, every: Math.max(0.3, custom.every * quicker) } : pace(cleared);
       if (now >= nextAt || (!blocks.length && now > nextAt - speed.every + 0.5)) {
-        const char = choose(byKey ? [] : blocks.slice(-1).map((b) => b.char));
+        const char = choose(byKey ? [] : blocks.slice(-1).map((b) => b.char), letters);
         lane = (lane + 1 + Math.floor(Math.random() * 4)) % 6;
         const el = h('div', { class: 'block' }, byKey ? label(char) : '', byKey && showing > 0 ? marks(encode(char).words[0][0].code) : '');
         el.style.left = `${3 + lane * 16}%`;
         field.append(el);
-        blocks.push({ char, el, born: now, fall: speed.fall * (byKey ? 1.4 : 1) });
-        nextAt = now + speed.every * (byKey ? 1.3 : 1);
+        blocks.push({ char, el, born: now, fall: speed.fall * easier });
+        nextAt = now + speed.every * (custom || !byKey ? 1 : 1.3);
       }
       const floor = field.clientHeight - 52;
       for (const b of [...blocks]) {
@@ -176,7 +185,7 @@ export const falling = (byKey: boolean) => cabinet({
     };
 
     const pad = byKey ? keypad({ onChar: (c) => hit(c.text), wanted: () => blocks.map((b) => encode(b.char).words[0][0].code) }) : undefined;
-    const keys = byKey ? undefined : board([...mine()].sort(), { onPress: hit });
+    const keys = byKey ? undefined : board(letters ?? [...mine()].sort(), { onPress: hit });
     f.body.append(pad?.el ?? keys!.el);
     requestAnimationFrame(tick);
     if (!byKey) void sound();
@@ -190,23 +199,27 @@ export const falling = (byKey: boolean) => cabinet({
   },
 });
 
-export const sprint = () => cabinet({
+export interface Sprinting { chars: string[]; charWpm: number; seconds: number; penalty: number }
+export const sprint = (custom?: Sprinting, change?: () => void) => cabinet({
+  change,
   id: 'sprint', title: 'Sixty seconds',
   start(f, score, end) {
-    let left = 60;
+    const length = custom?.seconds ?? 60;
+    const charWpm = custom?.charWpm ?? settings.charWpm;
+    let left = length;
     let right = 0;
     let char = '';
     let over = false;
     let heardAt = 0;
     const missed: string[] = [];
     let last = performance.now();
-    const time = h('b', { class: 'clock' }, '60');
+    const time = h('b', { class: 'clock' }, String(length));
     const count = h('b', { class: 'tally' }, '0');
     f.lcd.put(h('div', { class: 'sprint' }, time, count));
 
     function next() {
-      char = choose([char]);
-      const message = compose(char, { charWpm: settings.charWpm, overallWpm: settings.charWpm });
+      char = choose([char], custom?.chars);
+      const message = compose(char, { charWpm, overallWpm: charWpm });
       heardAt = performance.now() + message.duration * 1000;
       void say(message);
     }
@@ -221,7 +234,7 @@ export const sprint = () => cabinet({
       keys.set('right', char);
       if (good) right++;
       else {
-        left -= 2;
+        left -= custom?.penalty ?? 2;
         missed.push(char);
         keys.set('wrong', guess);
       }
@@ -230,14 +243,14 @@ export const sprint = () => cabinet({
       f.tell(good ? `${char}.` : `That was ${char}.`, true);
       next();
     }
-    const keys = board([...mine()].sort(), { onPress: answer, onEnter: () => void say(compose(char, { charWpm: settings.charWpm, overallWpm: settings.charWpm })) });
+    const keys = board(custom?.chars ?? [...mine()].sort(), { onPress: answer, onEnter: () => void say(compose(char, { charWpm, overallWpm: charWpm })) });
     f.body.append(keys.el);
     const timer = window.setInterval(() => {
       const t = performance.now();
       left -= (t - last) / 1000;
       last = t;
       time.textContent = String(Math.max(0, Math.ceil(left)));
-      f.fill(1 - Math.max(0, left) / 60);
+      f.fill(1 - Math.max(0, left) / length);
       if (left <= 0) end(right, missed);
     }, 100);
     next();
@@ -250,10 +263,13 @@ export const sprint = () => cabinet({
   },
 });
 
-/** One word a day. It starts fast and slows down with every miss. */
-export function word(): View {
+export interface Guessing { length: number; start: number; charWpm: number }
+/** One word a day, or as many as you like in a custom game. It starts fast and slows down with every miss. */
+export function word(custom?: Guessing, again?: () => void, change?: () => void): View {
   const day = dayKey(new Date());
-  const answer = wordOfTheDay(seeded(Number(day.replace(/-/g, ''))));
+  const answer = custom ? wordOf(custom.length, Math.random) : wordOfTheDay(seeded(Number(day.replace(/-/g, ''))));
+  const speeds = custom ? [1, 0.85, 0.7, 0.55, 0.45, 0.35].map((x) => Math.max(5, Math.round(custom.start * x))) : WORD_SPEEDS;
+  const charWpm = custom?.charWpm ?? settings.charWpm;
   const f = frame({ exit: '#/play' });
   const rows = h('ol', { class: 'guesses' });
   let text = '';
@@ -261,10 +277,10 @@ export function word(): View {
   let open = false;
   let keys: ReturnType<typeof board> | undefined;
   const score = scorer();
-  const play = (wpm = WORD_SPEEDS[turn]) => void say(compose(answer, { charWpm: Math.max(wpm, settings.charWpm), overallWpm: wpm }));
+  const play = (wpm = speeds[turn]) => void say(compose(answer, { charWpm: Math.max(wpm, charWpm), overallWpm: wpm }));
   const cells = (guess: string, state: (i: number) => string) => h('span', { class: 'cells' }, ...[...answer].map((_, i) => h('b', { class: state(i) }, guess[i] ?? '')));
   const current = h('li');
-  const paint = () => current.replaceChildren(cells(text, (i) => (i === text.length ? 'next' : '')), h('small', {}, `${WORD_SPEEDS[turn]} wpm`));
+  const paint = () => current.replaceChildren(cells(text, (i) => (i === text.length ? 'next' : '')), h('small', {}, `${speeds[turn]} wpm`));
 
   function finish(wpm: number, won?: HTMLElement) {
     open = false;
@@ -273,24 +289,24 @@ export function word(): View {
     f.lcd.el.classList.remove('list');
     f.lcd.show(answer, { tone: wpm ? 'good' : 'bad' });
     f.lcd.note(wpm ? `${wpm} wpm` : '');
-    f.tell(`${wpm ? `Got it at ${wpm} words a minute` : 'Missed it'}. The word was ${answer}. A new one comes up tomorrow.`, true);
-    f.body.replaceChildren(rows, won ?? '', h('p', { class: 'center' }, 'New word tomorrow'), h('div', { class: 'row center' }, button('Done', go('#/play'), 'primary big', 'check'), button('Hear it', () => void f.lcd.play(compose(answer, { charWpm: settings.charWpm, overallWpm: 15 })), '', 'sound')));
+    f.tell(`${wpm ? `Got it at ${wpm} words a minute` : 'Missed it'}. The word was ${answer}.${custom ? '' : ' A new one comes up tomorrow.'}`, true);
+    f.body.replaceChildren(rows, won ?? '', custom ? '' : h('p', { class: 'center' }, 'New word tomorrow'), h('div', { class: 'row center' }, again ? button('Another', again, 'primary big', 'again') : button('Done', go('#/play'), 'primary big', 'check'), change ? button('Change it', change, '', 'settings') : '', button('Hear it', () => void f.lcd.play(compose(answer, { charWpm: charWpm, overallWpm: 15 })), '', 'sound')));
     current.remove();
   }
 
   function guess() {
     if (!open || text.length < answer.length) return;
     practiced();
-    const speed = WORD_SPEEDS[turn];
+    const speed = speeds[turn];
     const good = text === answer;
     const said = text;
     current.before(h('li', {}, cells(said, (i) => (said[i] === answer[i] ? 'hit' : 'miss')), h('small', {}, `${speed} wpm`)));
     f.tell([...said].map((c, i) => `${c} ${c === answer[i] ? 'right' : 'wrong'}`).join(', '), true);
     score.add(good);
-    f.fill((turn + 1) / WORD_SPEEDS.length);
+    f.fill((turn + 1) / speeds.length);
     text = '';
-    if (good || ++turn === WORD_SPEEDS.length) {
-      progress.words[day] = good ? speed : 0;
+    if (good || ++turn === speeds.length) {
+      if (!custom) progress.words[day] = good ? speed : 0;
       if (good) score.bonus(speed * 2);
       saveProgress();
       return finish(good ? speed : 0, score.wrapUp());
@@ -315,9 +331,9 @@ export function word(): View {
     play();
   }
 
-  const done = progress.words[day];
+  const done = custom ? undefined : progress.words[day];
   if (done !== undefined) finish(done);
   else if (touched()) begin();
   else f.body.append(bigPlay(begin));
-  return { title: 'Word of the day', full: true, leave: () => (keys?.close(), hush()), el: f.el };
+  return { title: custom ? 'Guess the word' : 'Word of the day', full: true, leave: () => (keys?.close(), hush()), el: f.el };
 }

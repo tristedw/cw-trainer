@@ -4,6 +4,8 @@ import { schedule, timing } from '../core/timing';
 import { audio, speaker } from './context';
 import { EDGE, fall, rise } from './player';
 
+export type Conditions = Pick<ContestSetup, 'noise' | 'qrn' | 'qsb' | 'flutter' | 'filter'>;
+
 /** Everything a receiver would hear: callers, noise, static and fading. */
 export class Band {
   private out: GainNode;
@@ -11,12 +13,16 @@ export class Band {
   private crackle = 0;
   private live = new Set<OscillatorNode>();
 
-  constructor(private setup: ContestSetup, private pitch: number) {
+  constructor(private setup: Conditions, private pitch: number) {
     const ctx = audio();
     // keeps a loud pileup from clipping
     const limiter = new DynamicsCompressorNode(ctx, { threshold: -12, ratio: 8, attack: 0.002, release: 0.1 });
     this.out = new GainNode(ctx, { gain: 1 });
     this.out.connect(limiter).connect(speaker());
+  }
+
+  private get width() {
+    return this.setup.filter ?? 500;
   }
 
   start(): void {
@@ -26,8 +32,8 @@ export class Band {
     const data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.noise = new AudioBufferSourceNode(ctx, { buffer, loop: true });
-    // a 500 Hz CW filter centred on the sidetone
-    const filter = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: this.pitch, Q: this.pitch / 500 });
+    // a CW filter centred on the sidetone
+    const filter = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: this.pitch, Q: this.pitch / this.width });
     const level = new GainNode(ctx, { gain: this.setup.noise * 0.9 });
     this.noise.connect(filter).connect(level).connect(this.out);
     this.noise.start();
@@ -40,7 +46,9 @@ export class Band {
     const message = schedule(encode(t.text).words, timing({ charWpm: t.wpm, overallWpm: t.wpm }));
     const tone = new OscillatorNode(ctx, { frequency: Math.max(150, this.pitch + t.offset) });
     const key = new GainNode(ctx, { gain: 0 });
-    const level = new GainNode(ctx, { gain: t.level * 0.7 });
+    // anyone off to the side of the filter comes through quieter
+    const inside = 1 / Math.hypot(1, ((2 * t.offset) / this.width) ** 2);
+    const level = new GainNode(ctx, { gain: t.level * 0.7 * inside });
     for (const { start, end } of message.marks) {
       key.gain.setValueCurveAtTime(rise, at + start, EDGE);
       key.gain.setValueCurveAtTime(fall, at + end, EDGE);

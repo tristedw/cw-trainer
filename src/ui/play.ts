@@ -3,6 +3,7 @@ import type { TextKind } from '../core/content';
 import { LESSONS } from '../core/course';
 import { dayKey, seen, weight } from '../core/progress';
 import { LIMITS } from '../settings';
+import { modeSample, savedModes } from './custom';
 import { desk, frame } from './desk';
 import { button, go, h, label, slider, type View } from './dom';
 import { climb, copy, hear, qso, send, sendText } from './drills';
@@ -67,14 +68,20 @@ export function play(): View {
   const list = (byKey: boolean, ...more: [string, string, string][]) => h('ul', { class: 'chips' },
     ...[...Object.entries(DRILLS).filter(([, d]) => !!d.byKey === byKey).map(([id, d]): [string, string, string] => [id, d.name, id === 'weak' ? weak : d.sample]), ...more].map(([id, name, sample]) =>
       h('li', {}, h('a', { href: `#/practice/${id}` }, h('b', {}, sample), h('small', {}, name)))));
+  const mine = savedModes();
   return {
     title: 'Play',
     leave: () => clearInterval(timer),
     el: h('div', { class: 'page' },
       h('h1', { class: 'sr-only' }, 'Play'),
+      mine.length > 0 && h('section', { class: 'stage' }, h('h2', {}, icon('check'), 'Yours'), h('ul', { class: 'chips' },
+        ...mine.map((m) => h('li', {}, h('a', { href: `#/custom/${m.kind}/${m.id}` }, h('b', {}, modeSample(m)), h('small', {}, m.name)))))),
       h('ul', { class: 'games' }, ...cards),
       h('section', { class: 'stage' }, h('h2', {}, icon('ear'), 'Listen'), list(false, ['play', 'Type your own', 'ABC'])),
-      h('section', { class: 'stage' }, h('h2', {}, icon('key'), 'Send'), list(true, ['key', 'Just the key', '. _']))),
+      h('section', { class: 'stage' }, h('h2', {}, icon('key'), 'Send'), list(true, ['key', 'Just the key', '. _'])),
+      h('section', { class: 'stage' }, h('h2', {}, icon('settings'), 'Make your own'), h('ul', { class: 'chips' },
+        ...([['listen', 'Listening', 'ear'], ['send', 'Sending', 'key'], ['game', 'Game', 'play'], ['contest', 'Contest', 'stats']] as const).map(([kind, name, pic]) =>
+          h('li', {}, h('a', { href: `#/custom/${kind}` }, icon(pic), h('small', {}, name))))))),
   };
 }
 

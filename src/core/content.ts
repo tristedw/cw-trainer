@@ -69,6 +69,9 @@ export function regionFor(call: string, r: Random): string {
 }
 export const someName = (r: Random) => pick(r, NAMES);
 
+/** Any word this long. */
+export const wordOf = (length: number, r: Random): string => pick(r, ALL_WORDS.filter((w) => w.length === length));
+
 /** One word per day, the same for everybody. */
 export function wordOfTheDay(r: Random): string {
   return pick(r, ALL_WORDS.filter((w) => w.length >= 4 && w.length <= 6));
@@ -76,8 +79,35 @@ export function wordOfTheDay(r: Random): string {
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-export function callsign(r: Random): string {
-  const [prefix] = pickWeighted(r, PREFIXES, (p) => p[1]);
+/** CQ zone for countries that only have one. */
+const ZONES: Record<string, number> = {
+  Mexico: 6, Japan: 25, 'South Korea': 25, China: 24, Singapore: 28, Israel: 20, Australia: 30, 'New Zealand': 32, Hawaii: 31, Alaska: 1, 'South Africa': 38,
+  Brazil: 11, Argentina: 13, Chile: 12, Italy: 15, Finland: 15, Poland: 15, Czechia: 15, Slovakia: 15, Hungary: 15, Slovenia: 15, Croatia: 15, Serbia: 15,
+  Lithuania: 15, Estonia: 15, Ukraine: 16, Russia: 16, Romania: 20, Bulgaria: 20,
+};
+// by call area, 0 to 9. The big states that straddle two go with most of their hams.
+const US_ZONES = [4, 5, 5, 5, 5, 4, 3, 3, 4, 4];
+const CANADA_ZONES = [1, 5, 5, 4, 4, 4, 4, 3, 1, 5];
+export function zoneOf(call: string): number {
+  const country = countryOf(call);
+  const area = Number(/\d/.exec(call.slice(1))?.[0] ?? 0);
+  return country === 'United States' ? US_ZONES[area] : country === 'Canada' ? CANADA_ZONES[area] : (ZONES[country] ?? 14);
+}
+
+/** Where the made up stations come from. */
+export type Places = 'all' | 'na' | 'eu' | 'pacific';
+const NORTH_AMERICA = ['United States', 'Canada', 'Mexico', 'Hawaii', 'Alaska'];
+const PACIFIC = ['Japan', 'South Korea', 'China', 'Singapore', 'Australia', 'New Zealand', 'Hawaii', 'Alaska'];
+const ELSEWHERE = ['Israel', 'South Africa', 'Brazil', 'Argentina', 'Chile'];
+function isFrom(prefix: string, places: Places): boolean {
+  const country = countryOf(prefix);
+  if (places === 'na') return NORTH_AMERICA.includes(country);
+  if (places === 'pacific') return PACIFIC.includes(country);
+  return places === 'all' || ![...NORTH_AMERICA, ...PACIFIC, ...ELSEWHERE].includes(country);
+}
+
+export function callsign(r: Random, places: Places = 'all'): string {
+  const [prefix] = pickWeighted(r, places === 'all' ? PREFIXES : PREFIXES.filter(([p]) => isFrom(p, places)), (p) => p[1]);
   // S5, KH6 and friends already carry their digit
   const digit = /[A-Z]\d$/.test(prefix) ? '' : String(Math.floor(r() * 10));
   const length = prefix.length === 1 ? pickWeighted(r, [1, 2, 3], (n) => [1, 4, 4][n - 1]) : pickWeighted(r, [1, 2, 3], (n) => [2, 4, 5][n - 1]);

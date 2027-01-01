@@ -3,7 +3,9 @@ import '@fontsource/poppins/latin-500.css';
 import '@fontsource/poppins/latin-600.css';
 import './style.css';
 import { applySettings } from './app';
+import { isKind } from './core/custom';
 import { contest } from './ui/contest';
+import { custom } from './ui/custom';
 import { h, type View } from './ui/dom';
 import { icon, type IconName } from './ui/icons';
 import { check, course, lesson } from './ui/learn';
@@ -26,6 +28,7 @@ function open(hash: string): View {
     case 'practice': return practice(id);
     case 'arcade': return arcade(id);
     case 'contest': return contest();
+    case 'custom': return isKind(id) ? custom(id, step) : play();
     case 'stats': return stats();
     case 'settings': return settingsPage();
     default: return course();

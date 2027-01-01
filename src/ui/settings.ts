@@ -92,7 +92,7 @@ export function settingsPage(): View {
         h('p', {}, 'Saved in this browser only.'),
         h('div', { class: 'row' }, button('Export', save), button('Import', () => file.click()), button('Erase', () => {
           if (!sure('erase', 'This wipes every lesson and score. Press Erase again to go ahead.')) return;
-          replaceProgress(empty());
+          replaceProgress({ ...empty(), custom: progress.custom });
           said.textContent = 'Progress erased.';
         }), file), said),
       h('footer', {}, 'Made by ', h('a', { href: 'https://www.qrz.com/db/VE7TXK' }, 'VE7TXK'), '. ', h('a', { href: 'https://github.com/tristedw/cw-trainer' }, 'Source on GitHub'), '.')),

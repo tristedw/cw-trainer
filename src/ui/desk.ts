@@ -28,6 +28,10 @@ export interface Desk {
   done: (r: Result) => void;
   /** Can change mid drill, so read it every time */
   wpm: number;
+  /** Speed of the letters themselves, when it isn't the one from settings */
+  charWpm?: number;
+  /** Seconds between questions, same */
+  gap?: number;
 }
 
 /** Starts a drill and returns how to stop it. */
@@ -94,6 +98,8 @@ interface Session {
   steps?: number;
   at?: number;
   wpm: number;
+  charWpm?: number;
+  gap?: number;
   /** Lets them change the speed as they go */
   pace?: boolean;
   drill: Drill;
@@ -108,7 +114,7 @@ export function desk(session: Session) {
     exit: session.exit, steps: session.steps, at: session.at,
     speed: session.pace ? () => slider('Speed', session.wpm, [5, 40], 'wpm', (v) => (d.wpm = v)) : undefined,
   });
-  const d: Desk = { body: f.body, lcd: f.lcd, tell: f.tell, fill: f.fill, done: finish, wpm: session.wpm, score: scorer() };
+  const d: Desk = { body: f.body, lcd: f.lcd, tell: f.tell, fill: f.fill, done: finish, wpm: session.wpm, charWpm: session.charWpm, gap: session.gap, score: scorer() };
 
   function clear() {
     stop?.();

@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
-import { Contest, matchCall, parseMessage, type ContestSetup } from '../src/core/contest';
+import { Contest, Hunt, matchCall, parseMessage, type ContestSetup, type Game, type Style } from '../src/core/contest';
+import { zoneOf } from '../src/core/content';
 import { seeded } from '../src/core/random';
 
 const setup: ContestSetup = { myCall: 'VE7TXK', style: 'serial', myName: 'TRISTAN', myRegion: 'BC', wpm: 25, minutes: 10, callers: 1, noise: 0, qrm: false, qrn: false, qsb: false, flutter: false, lids: false };
 
 /** Runs the clock until someone says something. */
-function listen(c: Contest, from: number, seconds = 20): { heard: string[]; now: number } {
+function listen(c: Game, from: number, seconds = 20): { heard: string[]; now: number } {
   for (let t = from; t < from + seconds; t += 0.05) {
     const out = c.tick(t);
     if (out.length) {
@@ -108,4 +109,52 @@ test.each(['pota', 'names'] as const)('trades %s exchanges', (style) => {
     now = r.now;
     c.sent('TU VE7TXK', now);
   }
+});
+
+test('every kind of exchange can be copied and logged', () => {
+  for (const style of ['zone', 'power', 'call'] as Style[]) {
+    const c = new Contest({ ...setup, style, repeats: 0 }, seeded(5));
+    c.sent('CQ TEST VE7TXK', 1);
+    const a = listen(c, 1);
+    const call = a.heard[0];
+    c.sent(`${call} ${c.mine()}`, a.now);
+    const b = listen(c, a.now);
+    const nr = b.heard[0].split(' ').pop()!;
+    if (style === 'zone') expect(nr).toBe(String(zoneOf(call)));
+    expect(c.logQso(call, style === 'call' ? '' : nr, b.now).status, style).toBe('ok');
+  }
+});
+
+test('hunting: they call, you answer, both numbers go across', () => {
+  const c = new Hunt({ ...setup, work: 'hunt', repeats: 0 }, seeded(2));
+  c.tune(0);
+  const a = listen(c, 0);
+  const call = a.heard[0].split(' ').find((w) => /\d/.test(w))!;
+  expect(c.stage).toBe('calling');
+  c.sent('VE7TXK', a.now);
+  expect(c.stage).toBe('answered');
+  const b = listen(c, a.now);
+  expect(b.heard[0]).toMatch(/^VE7TXK 5NN /);
+  expect(c.logQso(call, b.heard[0].split(' ').pop()!, b.now).status).toBe('ok');
+  c.sent('5NN 001', b.now);
+  expect(c.stage).toBe('done');
+  expect(listen(c, b.now).heard[0]).toContain('TU');
+});
+
+test('hunting: beaten to it, then getting through', () => {
+  let beaten = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const c = new Hunt({ ...setup, work: 'hunt', repeats: 0, callers: 9 }, seeded(seed));
+    c.tune(0);
+    let now = listen(c, 0).now;
+    for (let i = 0; i < 60 && c.stage === 'calling'; i++) {
+      c.sent('VE7TXK', now);
+      const r = listen(c, now);
+      now = r.now;
+      if (!r.heard[0].startsWith('VE7TXK')) beaten++;
+      expect(r.heard[0].startsWith('VE7TXK')).toBe((c as Hunt).stage === 'answered');
+    }
+    expect(c.stage).toBe('answered');
+  }
+  expect(beaten).toBeGreaterThan(0);
 });

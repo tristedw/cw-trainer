@@ -33,7 +33,7 @@ const WORD = 1700;
 const SETTLE = 350;
 
 /** Anyone can hold a key this long without meaning to. */
-const TAP = 170;
+const TAP = 240;
 
 /** A dit key and a dah key. A tap is one, holding keeps them coming. */
 export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {

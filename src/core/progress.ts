@@ -1,5 +1,6 @@
 import { ALL_COUNTRIES } from './content';
 import { ALL_CHARS, LESSONS, type Lesson } from './course';
+import { readCustom, type Custom } from './custom';
 
 const RECENT = 12;
 
@@ -46,9 +47,11 @@ export interface Progress {
   games: Record<string, number>;
   /** Speed the word of the day was solved at, 0 for a miss */
   words: Record<string, number>;
+  /** The custom modes, kept here so they go along with an export */
+  custom: Custom;
 }
 
-export const empty = (): Progress => ({ version: 1, chars: {}, lessons: {}, days: {}, contests: [], topCall: 0, xp: 0, xpDays: {}, stars: {}, combo: 0, badges: {}, countries: {}, games: {}, words: {} });
+export const empty = (): Progress => ({ version: 1, chars: {}, lessons: {}, days: {}, contests: [], topCall: 0, xp: 0, xpDays: {}, stars: {}, combo: 0, badges: {}, countries: {}, games: {}, words: {}, custom: { last: {}, modes: [] } });
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -108,6 +111,7 @@ export function parseProgress(json: string | null): Progress | null {
       if (typeof call === 'string') p.countries[name] = call.slice(0, 12);
     }
   }
+  p.custom = readCustom(raw.custom);
   return p;
 }
 

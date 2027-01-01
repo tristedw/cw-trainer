@@ -83,7 +83,7 @@ export function lesson(id: string, at?: number): View | undefined {
     if (s.kind === 'contest') {
       const setup: ContestSetup = { ...s.setup, myCall: settings.myCall, myName: settings.myName, myRegion: settings.myRegion };
       const run = contestRun({
-        setup, ...place, goal: s.goal, coach: l!.id === 'single' || l!.id === 'pota',
+        setup, ...place, goal: s.goal, captions: l!.id === 'single' || l!.id === 'pota' ? 'start' : 'off', demo: l!.id === 'single' && !progress.contests.length,
         after: (end) => {
           const pass = end.qsos >= s.goal;
           if (pass) passStep(progress, l!, i, stars(end.qsos / Math.max(1, end.log.length))), saveProgress();

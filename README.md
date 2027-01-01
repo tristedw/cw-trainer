@@ -26,9 +26,11 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it.
 
-**Contest.** Call CQ and work whoever answers. One big button always says what it's about to send, and the first two contacts are captioned. Set the speed, number of callers, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
+**Contest.** Call CQ and work whoever answers, or tune around and answer theirs. Watch one contact first if it's all new. A strip shows which part you're on. One big button always says what it's about to send, and the first two contacts are captioned. Trade numbers, zones, states, power, names or just calls. Set the speed, callers, signals, filter, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
 
-**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. Nothing is graded on timing, and a letter is done on its last dit or dah.
+**Your own.** Listening, sending, games and contests all have a custom page with every setting on it. Pick the letters, type your own words, set the speeds and lengths, then save it under a name.
+
+**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. Nothing is graded on timing, and a letter is done on its last dit or dah. The first two slips on a letter are free.
 
 **Settings.** Volume for the band and your own sidetone, pitch, letter and overall speed, light, dark and high contrast colours, text size, extra answer time, and a lamp or vibration that follows the tone.
 

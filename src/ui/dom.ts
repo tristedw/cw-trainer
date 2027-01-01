@@ -43,13 +43,14 @@ export function marks(code: string): HTMLElement {
     ...[...code].map((c) => h('i', { class: c === '.' ? 'dit' : 'dah' })));
 }
 
-export function slider(name: string, value: number, [min, max]: readonly [number, number], unit: string, oninput: (v: number) => void, step = 1, onchange?: () => void): HTMLElement {
+export function slider(name: string, value: number, [min, max]: readonly [number, number], unit: string | ((v: number) => string), oninput: (v: number) => void, step = 1, onchange?: () => void): HTMLElement {
   const id = `s-${name.toLowerCase().replace(/\W+/g, '-')}`;
-  const out = h('output', { for: id }, `${value} ${unit}`);
+  const say = (v: number) => (typeof unit === 'string' ? `${v} ${unit}` : unit(v));
+  const out = h('output', { for: id }, say(value));
   const input = h('input', { id, type: 'range', min, max, step, value, onchange });
   input.value = String(value);
   input.addEventListener('input', () => {
-    out.textContent = `${input.value} ${unit}`;
+    out.textContent = say(Number(input.value));
     oninput(Number(input.value));
   });
   return h('div', { class: 'dial' }, h('label', { for: id }, name), out, input);
