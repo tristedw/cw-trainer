@@ -1,0 +1,157 @@
+import { between, pick, pickWeighted, type Random } from './random';
+
+// Short words first, since those are what the early lessons can spell.
+const WORDS = `
+TEA EAT ATE TEN NET ANT TAN NEAT ANTENNA TENT NEAT EATEN TAT NAN
+IS IT IN ON NO SO TO AS AT AN SIT SET SEA SON ONE TOE NOT NOTE STONE STATION SEASON TONE NOISE NINE SEEN SENT EAST INTO
+THE HE HER HAD HAND HEAR HEARD READ READS RED ROAD RADIO TRADE HARD HEAD THERE THIS THAT THEN THESE THOSE OTHER SHORT SHORE STORE START STAR STORM RAIN TRAIN TREE THREE EAR EARTH HEART HOT OR ARE OUR SEND SENDS DID DONE SAND SIDE IDEA DOOR ORDER
+ALL CALL CALLS CAN COLD COULD CLEAR CLUB COAST COUNT CLOUD SOUND LOUD LAST LATE LINE LONE LOCAL SCHOOL SUN US USE USUAL OUT CODE COIL COAT LAND ISLAND HILL HOLD HOUSE HOUR TOUCH LUNCH LETTER CIRCLE
+ME MY MAN MOST MORE MAST TIME HOME FROM FOR FOUR FIRST FULL FIELD FAR WE WAS WAY WILL WITH WIND WIRE WARM WATER WATTS WEST WEATHER WHO WHEN WHAT WHERE WHICH WORK WORD WORDS WORLD WINTER SUMMER SLOW FAST FAR SNOW FOREST FIRE FARM FLOOR FILTER METER
+YOU YOUR YES YEAR DAY DAYS MANY ANY PLAY PEOPLE POWER PART PLACE PLEASE PAPER COPY CITY PARTY HAPPY GO GOOD GET GIVE GREAT GROUND GROUP GIRL AGE NIGHT LIGHT RIGHT HIGH SIGNAL SPRING LONG LARGE ENGLISH THING THINGS STRONG AGAIN PHONE UP TYPE
+BE BY BUT BIG BACK BAND BEST BEAM BOTH BOOK BOAT BOY BETWEEN BLACK BLUE VERY VOICE VALLEY HAVE EVERY EVEN EVER OVER RIVER RECEIVE SEVEN FIVE GIVE LIVE LEAVE KEY KEYER KNOW KIND KEEP TAKE MAKE LIKE LOOK BREAK WEEK WALK THINK THANK THANKS ASK NUMBER BEFORE BUILD ABOUT ABOVE NEVER
+JUST JOB JULY JUNE JOIN SIX MIX NEXT BOX EXTRA EXAM FOX TAX QUICK QUIET QUITE QUAD QUESTION ZERO ZONE ZOO SIZE PRIZE FREEZE
+`.trim().split(/\s+/);
+const ALL_WORDS = [...new Set(WORDS)];
+
+/** What an abbreviation means, shown after it has been copied. */
+export const SHORTHAND: Readonly<Record<string, string>> = {
+  CQ: 'calling anyone', DE: 'from', K: 'go ahead', R: 'received', TU: 'thank you', TNX: 'thanks',
+  FB: 'fine business, great', UR: 'your, or you are', RST: 'signal report', '5NN': '599 with the nines cut short',
+  HW: 'how do you copy', CPY: 'copy', NAME: 'name', QTH: 'location', WX: 'weather', RIG: 'radio', ANT: 'antenna',
+  PWR: 'power', GM: 'good morning', GA: 'good afternoon', GE: 'good evening', OM: 'old man, any operator',
+  YL: 'woman operator', HR: 'here', ES: 'and', AGN: 'again', PSE: 'please', BK: 'break, back to you',
+  CUL: 'see you later', '73': 'best regards', QRL: 'is this frequency busy', QRM: 'interference from other stations',
+  QRN: 'static', QSB: 'fading', QRP: 'low power', QRO: 'high power', QRS: 'send slower', QRQ: 'send faster',
+  QRT: 'closing down', QRZ: 'who is calling me', QSL: 'confirmed', QSO: 'a contact', QSY: 'change frequency',
+  TEST: 'contest', NR: 'number', DX: 'distance, far away station', CL: 'closing', GL: 'good luck', VY: 'very',
+  ABT: 'about', NW: 'now', SRI: 'sorry', GUD: 'good', SIG: 'signal',
+};
+
+const NAMES = 'BOB TOM JIM AL ED JOE DAVE MIKE STEVE ANN SUE LEE RON DAN KEN PAUL MARK BILL RICK GREG PETE JOHN JACK ERIC HANS OLAF YURI MARIA CARL FRED'.split(' ');
+const TOWNS = 'DENVER BOSTON DALLAS MIAMI TORONTO CALGARY HALIFAX VICTORIA KELOWNA VERNON REGINA TUCSON SEATTLE BOISE RENO OSLO TOKYO LONDON PARIS PRAGUE ATHENS MADRID'.split(' ');
+const RIGS = ['K3', 'K4', 'KX2', 'KX3', 'IC7300', 'IC705', 'FT450', 'FT991', 'TS590', 'QMX'];
+const ANTENNAS = ['DIPOLE', 'VERTICAL', 'YAGI', 'LOOP', 'EFHW', 'LONG WIRE', 'HEXBEAM'];
+const WEATHER = ['SUNNY', 'RAIN', 'SNOW', 'CLOUDY', 'WINDY', 'FOG', 'CLEAR'];
+
+// prefix and roughly how often it turns up in a contest heard from here
+const PREFIXES: [string, number][] = [
+  ['K', 9], ['W', 9], ['N', 8], ['AA', 2], ['AB', 1], ['AC', 1], ['KA', 1], ['KB', 2], ['KC', 2], ['KD', 2],
+  ['KE', 1], ['NA', 1], ['NN', 1], ['WA', 2], ['WB', 2], ['VE', 6], ['VA', 3], ['VY', 1], ['XE', 1],
+  ['JA', 4], ['JH', 2], ['JR', 1], ['DL', 4], ['DK', 2], ['DJ', 1], ['G', 2], ['M', 1], ['GM', 1], ['F', 2],
+  ['I', 1], ['IK', 2], ['EA', 2], ['CT', 1], ['ON', 1], ['PA', 2], ['SM', 2], ['LA', 1], ['OH', 2], ['OZ', 1],
+  ['SP', 2], ['OK', 2], ['OM', 1], ['HA', 2], ['YO', 1], ['LZ', 1], ['S5', 2], ['9A', 1], ['YT', 1], ['UR', 1],
+  ['UA', 2], ['LY', 1], ['ES', 1], ['PY', 2], ['LU', 1], ['CE', 1], ['VK', 2], ['ZL', 1], ['KH6', 1], ['KL7', 1],
+  ['ZS', 1], ['HL', 1], ['BY', 1], ['9V', 1], ['4X', 1],
+];
+const COUNTRIES: Record<string, string> = {
+  VE: 'Canada', VA: 'Canada', VY: 'Canada', XE: 'Mexico', JA: 'Japan', JH: 'Japan', JR: 'Japan', DL: 'Germany', DK: 'Germany', DJ: 'Germany',
+  G: 'England', M: 'England', GM: 'Scotland', F: 'France', I: 'Italy', IK: 'Italy', EA: 'Spain', CT: 'Portugal', ON: 'Belgium', PA: 'Netherlands',
+  SM: 'Sweden', LA: 'Norway', OH: 'Finland', OZ: 'Denmark', SP: 'Poland', OK: 'Czechia', OM: 'Slovakia', HA: 'Hungary', YO: 'Romania', LZ: 'Bulgaria',
+  S5: 'Slovenia', '9A': 'Croatia', YT: 'Serbia', UR: 'Ukraine', UA: 'Russia', LY: 'Lithuania', ES: 'Estonia', PY: 'Brazil', LU: 'Argentina', CE: 'Chile',
+  VK: 'Australia', ZL: 'New Zealand', KH6: 'Hawaii', KL7: 'Alaska', ZS: 'South Africa', HL: 'South Korea', BY: 'China', '9V': 'Singapore', '4X': 'Israel',
+};
+/** Everywhere a made up station can be from. */
+export const ALL_COUNTRIES = [...new Set([...Object.values(COUNTRIES), 'United States'])].sort();
+
+export function countryOf(call: string): string {
+  for (let n = 3; n > 0; n--) if (COUNTRIES[call.slice(0, n)]) return COUNTRIES[call.slice(0, n)];
+  return 'United States';
+}
+
+const STATES = 'AL AZ AR CA CO CT DE FL GA ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' ');
+const PROVINCES = 'BC AB SK MB ON QC NB NS PE NL'.split(' ');
+/** State or province, or DX from anywhere else. */
+export function regionFor(call: string, r: Random): string {
+  const country = countryOf(call);
+  if (country === 'Hawaii') return 'HI';
+  if (country === 'Alaska') return 'AK';
+  return country === 'United States' ? pick(r, STATES) : country === 'Canada' ? pick(r, PROVINCES) : 'DX';
+}
+export const someName = (r: Random) => pick(r, NAMES);
+
+/** One word per day, the same for everybody. */
+export function wordOfTheDay(r: Random): string {
+  return pick(r, ALL_WORDS.filter((w) => w.length >= 4 && w.length <= 6));
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function callsign(r: Random): string {
+  const [prefix] = pickWeighted(r, PREFIXES, (p) => p[1]);
+  // S5, KH6 and friends already carry their digit
+  const digit = /[A-Z]\d$/.test(prefix) ? '' : String(Math.floor(r() * 10));
+  const length = prefix.length === 1 ? pickWeighted(r, [1, 2, 3], (n) => [1, 4, 4][n - 1]) : pickWeighted(r, [1, 2, 3], (n) => [2, 4, 5][n - 1]);
+  let suffix = '';
+  for (let i = 0; i < length; i++) suffix += pick(r, [...LETTERS]);
+  return prefix + digit + suffix;
+}
+
+/** The part that counts as a multiplier, like VE7 or DL1. */
+export function prefixOf(call: string): string {
+  return /^(.+\d)[A-Z]+$/.exec(call.split('/')[0])?.[1] ?? call;
+}
+
+/** Words that can be spelled with these letters, leaning on the new ones. */
+export function wordsFrom(known: readonly string[], focus: readonly string[] = []): string[] {
+  const letters = new Set(known);
+  const spellable = ALL_WORDS.filter((w) => [...w].every((c) => letters.has(c)));
+  const fresh = spellable.filter((w) => focus.some((c) => w.includes(c)));
+  return fresh.length >= 6 ? fresh : spellable;
+}
+
+export const cut = (n: string) => n.replace(/0/g, 'T').replace(/9/g, 'N');
+/** Reads cut numbers back, 5NN is 599 and TT1 is 001. */
+export const uncut = (n: string) => n.toUpperCase().replace(/[TO]/g, '0').replace(/N/g, '9').replace(/A/g, '1');
+
+const number = (r: Random) => String(Math.floor(between(r, 1, 10 ** Math.ceil(between(r, 0, 4))))).padStart(3, '0');
+
+export type TextKind = 'words' | 'shorthand' | 'calls' | 'numbers' | 'phrases' | 'exchanges';
+
+const PHRASES: ((r: Random) => string)[] = [
+  (r) => `NAME HR IS ${pick(r, NAMES)}`,
+  (r) => `QTH ${pick(r, TOWNS)}`,
+  (r) => `UR RST 5${pick(r, ['5', '6', '7', '8', '9'])}9`,
+  (r) => `RIG IS ${pick(r, RIGS)}`,
+  (r) => `ANT IS ${pick(r, ANTENNAS)}`,
+  (r) => `WX ${pick(r, WEATHER)} ES ${pick(r, ['COLD', 'WARM', 'HOT'])}`,
+  (r) => `TNX FER CALL ${pick(r, NAMES)}`,
+  (r) => `PWR ${pick(r, ['5', '10', '50', '100', '500'])} W`,
+  () => 'PSE QRS',
+  () => 'HW CPY?',
+  (r) => `${pick(r, ['GM', 'GA', 'GE'])} OM ${pick(r, NAMES)}`,
+  (r) => `CQ CQ DE ${callsign(r)} K`,
+  () => 'TNX FB QSO 73',
+  () => 'QRL?',
+];
+
+export function makeText(kind: TextKind, r: Random, words: readonly string[] = ALL_WORDS): string {
+  switch (kind) {
+    case 'words': return pick(r, words);
+    case 'shorthand': return pick(r, Object.keys(SHORTHAND));
+    case 'calls': return callsign(r);
+    case 'numbers': return number(r);
+    case 'phrases': return pick(r, PHRASES)(r);
+    case 'exchanges': return `5NN ${r() < 0.5 ? cut(number(r)) : number(r)}`;
+  }
+}
+
+export interface Qso {
+  text: string;
+  answers: { call: string; report: string; name: string; town: string };
+}
+
+export function makeQso(r: Random, myCall: string): Qso {
+  const call = callsign(r);
+  const name = pick(r, NAMES);
+  const town = pick(r, TOWNS);
+  const report = `5${pick(r, ['5', '6', '7', '8', '9'])}9`;
+  const extra = pick(r, [
+    `RIG ${pick(r, RIGS)} ANT ${pick(r, ANTENNAS)}`,
+    `WX ${pick(r, WEATHER)}`,
+    `PWR ${pick(r, ['5', '50', '100'])} W`,
+  ]);
+  return {
+    text: `${myCall} DE ${call} = ${pick(r, ['GM', 'GA', 'GE'])} TNX FER CALL = UR RST ${report} ${report} = NAME ${name} ${name} = QTH ${town} ${town} = ${extra} = HW? + ${myCall} DE ${call} K`,
+    answers: { call, report, name, town },
+  };
+}

@@ -2,27 +2,37 @@
 
 [![CI](https://github.com/tristedw/cw-trainer/actions/workflows/ci.yml/badge.svg)](https://github.com/tristedw/cw-trainer/actions/workflows/ci.yml)
 
-A morse code (CW) trainer that runs in the browser. The goal is one app that takes you from no CW at all to working contest pileups, sending and receiving.
+A morse code (CW) trainer that plays like a game and runs in the browser. It starts with four letters and ends with you running a contest pileup, sending and receiving.
 
-![CW Trainer with a CQ drawn as an ink line on paper tape](docs/screenshot.png)
+**[Try it at tristedw.ca/cw-trainer](https://tristedw.ca/cw-trainer/)**
 
-Made by Tristan Edwards, VE7TXK. I'm building it to learn CW myself.
+![CW Trainer course page with the first four letters on paper tape](docs/screenshot.png)
 
-**Early days.** The morse engine works and is tested. The lessons are next.
+Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
-## What works now
+## What's in it
 
-- **Hear any text in CW.** Letters, numbers, punctuation and prosigns. Put a prosign in angle brackets, like `<SK>`, and it gets sent as one run together character.
-- **Two speeds.** One for the letters and one for the whole message, so letters can go by at 25 wpm while the gaps give you time to think.
-- **Paper tape.** The keying is drawn as it plays, like an old undulator. Letters print after they are sent, so the tape never gives away the next one.
-- **Remembers your settings** in browser storage. No account and no server.
+**Course.** 32 lessons in three stages.
 
-## Where it's going
+| Stage | What you do |
+| --- | --- |
+| Beginner | Every letter, number and the punctuation you need. The first lessons are only listening, then you start sending |
+| Intermediate | Words, abbreviations, callsigns and whole contacts, 12 to 18 wpm |
+| Advanced | Exchanges, fast callsigns, a park activation, pileups and a ten minute contest at 28 wpm |
 
-- [ ] **Beginner.** Letters added a few at a time, sending from day one, and the ones you miss coming back more often
-- [ ] **Intermediate.** Words, abbreviations, callsigns and full QSOs, with your sending decoded and graded on its timing
-- [ ] **Advanced.** A contest simulator in the spirit of [Morse Runner](https://github.com/VE3NEA/MorseRunner), from single callers up to pileups, with noise, fading and interference
-- [ ] **Progress** saved in the browser, with export and import
+**Game.** Every letter has a meter to fill, and quick answers fill it faster. Stars for clean runs, challenges that start over after three misses, XP, ranks, a daily goal, a streak, badges and countries to collect.
+
+**Drills.** Weak letters, words, callsigns and your own text. What you miss comes back more often.
+
+**Arcade.** Falling letters, the same by key, a one minute sprint and a word of the day that gets faster each time you get it.
+
+**Contest.** Call CQ and work whoever answers. Set the speed, number of callers, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
+
+**Your key.** Tap, click or hold space for a straight key, or use two pads as iambic paddles. Your sending is decoded and you get told what was off, like dahs that run short.
+
+**Settings.** Volume for the band and your own sidetone, pitch, letter and overall speed, light, dark and high contrast colours, text size, extra answer time, and a lamp or vibration that follows the tone.
+
+Progress stays in your browser, with export and import. There is no account or server, and it works offline after the first visit.
 
 ## How it works
 
@@ -42,15 +52,20 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 
 **Audio.** JavaScript timers drift by more than a fast dit can take, so none are used for keying. The whole message goes onto the Web Audio clock before the first dit and the browser's audio thread does the rest. Each edge is a 5 ms raised cosine, since switching a tone on instantly makes a click.
 
+**Reading your key.** Nobody sends at exactly the speed they picked, so the reader keeps a running idea of how long your dits and dahs are and splits marks and gaps from that.
+
+**Contest.** The simulator has no audio or page code in it. It takes text and the time, and gives back who sends what and when. Random choices come from a seeded generator, so a whole run can be replayed in a test.
+
 **Tape.** It reads its position from that same audio clock, so what you see can't drift away from what you hear.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `src/core` | Morse table, encoder and timing. No browser code in it, so the tests run in node |
-| `src/audio` | Plays a schedule through Web Audio |
-| `src/ui` | Draws the tape |
+| `src/core` | Morse table, timing, course, key reader, contest, XP and progress. No browser code in it, so the tests run in node |
+| `src/audio` | Tone playback, sidetone, band noise and game sounds |
+| `src/ui` | Pages, drills, games and the tape |
+| `public/sw.js` | Keeps it working offline |
 | `src/settings.ts` | Saved settings, checked on the way in |
 | `test` | Tests for the core and settings |
 
@@ -72,6 +87,10 @@ npm run build    # type check and build to dist/
 
 - [cw-decoder](https://github.com/tristedw/cw-decoder) decodes CW off the air in the browser
 - [remote-cw-keyer](https://github.com/tristedw/remote-cw-keyer) sends CW to a remote station from a paddle
+
+## Thanks
+
+The contest owes a lot to [Morse Runner](https://github.com/VE3NEA/MorseRunner) by VE3NEA, and the meters to Morse Mania. None of their code is used here.
 
 ## License
 
