@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CW Trainer by VE7TXK</title>
+    <meta name="description" content="Learn morse code in the browser. Early build: hear and see any text in CW at the speed you pick." />
+    <meta name="author" content="VE7TXK" />
+    <meta name="theme-color" content="#b9c9c3" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header>
+      <h1>CW Trainer</h1>
+      <p>Type something and hear it in morse. Letters stay quick and the gaps stretch, so you learn the sound of each one instead of counting dits.</p>
+    </header>
+
+    <main>
+      <canvas id="tape" role="img" aria-label="The message drawn as a line that steps up while the key is down"></canvas>
+
+      <form id="form">
+        <label for="text">Message</label>
+        <div class="send">
+          <input id="text" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" aria-describedby="note" />
+          <button id="play" type="submit">Play</button>
+        </div>
+        <p id="note" role="status"></p>
+
+        <div class="dials">
+          <div>
+            <label for="charWpm">Letter speed</label>
+            <output id="charWpmOut" for="charWpm"></output>
+            <input id="charWpm" type="range" />
+          </div>
+          <div>
+            <label for="overallWpm">Overall speed</label>
+            <output id="overallWpmOut" for="overallWpm"></output>
+            <input id="overallWpm" type="range" />
+          </div>
+          <div>
+            <label for="pitch">Pitch</label>
+            <output id="pitchOut" for="pitch"></output>
+            <input id="pitch" type="range" step="10" />
+          </div>
+        </div>
+      </form>
+    </main>
+
+    <footer>
+      <p>Made by <a href="https://www.qrz.com/db/VE7TXK">VE7TXK</a>. <a href="https://github.com/tristedw/cw-trainer">Source on GitHub</a>.</p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
