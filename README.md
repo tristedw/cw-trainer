@@ -6,7 +6,7 @@ A morse code (CW) trainer that plays like a game and runs in the browser. It sta
 
 **[Try it at tristedw.ca/cw-trainer](https://tristedw.ca/cw-trainer/)**
 
-![CW Trainer course page with the first four letters on paper tape](docs/screenshot.png)
+![Home page with the next lesson on the display and the whole course below](docs/screenshot.png)
 
 Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
@@ -20,13 +20,13 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 | Intermediate | Words, abbreviations, callsigns and whole contacts, 12 to 18 wpm |
 | Advanced | Exchanges, fast callsigns, a park activation, pileups and a ten minute contest at 28 wpm |
 
-**Game.** Every letter has a meter to fill, and quick answers fill it faster. Stars for clean runs, challenges that start over after three misses, XP, ranks, a daily goal, a streak, badges and countries to collect.
+**Progress.** Every letter has a meter to fill, and quick answers fill it faster. Stars for clean runs, challenges that start over after three misses, XP, ranks, a daily goal, a streak, badges and countries to collect.
 
 **Drills.** Weak letters, words, callsigns and your own text. What you miss comes back more often.
 
-**Arcade.** Falling letters, the same by key, a one minute sprint and a word of the day that gets faster each time you get it.
+**Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it.
 
-**Contest.** Call CQ and work whoever answers. Set the speed, number of callers, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
+**Contest.** Call CQ and work whoever answers. One big button always says what it's about to send, and the first two contacts are captioned. Set the speed, number of callers, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
 
 **Your key.** Tap, click or hold space for a straight key, or use two pads as iambic paddles. Your sending is decoded and you get told what was off, like dahs that run short.
 
@@ -38,7 +38,7 @@ Progress stays in your browser, with export and import. There is no account or s
 
 ```
 text -> encode -> schedule -> audio clock -> tone
-                          \-> tape
+                          \-> display
 ```
 
 **Timing.** Speed is measured with the word PARIS, which is 50 units long: 31 inside the letters and 19 in the gaps between letters and words. Slowing everything down teaches you to count dits, which falls apart once you speed up. So the letters keep their own speed and only those 19 units stretch. This is Farnsworth timing, and the gap works out to:
@@ -56,7 +56,7 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 
 **Contest.** The simulator has no audio or page code in it. It takes text and the time, and gives back who sends what and when. Random choices come from a seeded generator, so a whole run can be replayed in a test.
 
-**Tape.** It reads its position from that same audio clock, so what you see can't drift away from what you hear.
+**Display.** The dits and dahs light up from that same audio clock, so what you see can't drift away from what you hear.
 
 ## Layout
 
@@ -64,7 +64,7 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 | --- | --- |
 | `src/core` | Morse table, timing, course, key reader, contest, XP and progress. No browser code in it, so the tests run in node |
 | `src/audio` | Tone playback, sidetone, band noise and game sounds |
-| `src/ui` | Pages, drills, games and the tape |
+| `src/ui` | Pages, drills, games and the display |
 | `public/sw.js` | Keeps it working offline |
 | `src/settings.ts` | Saved settings, checked on the way in |
 | `test` | Tests for the core and settings |

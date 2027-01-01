@@ -1,56 +1,36 @@
-import { compose, hush, practiced, progress, saveProgress, say, settings } from '../app';
+import { compose, hush, practiced, progress, saveProgress, settings } from '../app';
 import { makeQso, makeText, SHORTHAND, uncut, wordsFrom } from '../core/content';
-import type { Step } from '../core/course';
+import { ALL_CHARS, type Step } from '../core/course';
 import { fill, headStart } from '../core/game';
 import { critique, type Keyed } from '../core/key';
 import { encode } from '../core/morse';
 import { recordHeard, recordSent, strength, weight } from '../core/progress';
 import { pickWeighted } from '../core/random';
-import type { Schedule } from '../core/timing';
-import { h, label, marks } from './dom';
+import { board } from './board';
+import type { Desk, Drill, Result } from './desk';
+import { button, h, label } from './dom';
 import { keypad } from './keypad';
-import type { Scorer } from './score';
-import { drawTape } from './tape';
-
-export interface Result {
-  right: number;
-  total: number;
-  missed: string[];
-  pass: boolean;
-  /** Anything worth saying past the score */
-  note?: string;
-}
-
-export interface Desk {
-  /** Where the controls go */
-  body: HTMLElement;
-  tape: HTMLCanvasElement;
-  /** One line under the tape that screen readers hear */
-  status: HTMLElement;
-  count: (done: number, total: number, what?: string) => void;
-  score: Scorer;
-  done: (r: Result) => void;
-  wpm: number;
-}
-
-/** Starts a drill and returns how to stop it. */
-export type Drill = (desk: Desk) => () => void;
 
 const random = Math.random;
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The extra time between questions from settings. */
 const breathe = () => pause(settings.gap * 1000);
 const codeOf = (char: string) => encode(char).words[0][0].code;
-const BLANK: Schedule = { marks: [], symbols: [], duration: 0 };
-
 const speed = (desk: Desk) => ({ charWpm: Math.max(settings.charWpm, desk.wpm), overallWpm: desk.wpm });
 const result = (right: number, total: number, missed: string[], need: number): Result => ({ right, total, missed: [...new Set(missed)], pass: right / total >= need });
+const shuffle = <T>(list: T[]) => list.map((v) => [random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 
-function tell(desk: Desk, text: string | (string | Node)[], tone: '' | 'good' | 'bad' = ''): void {
-  // prompts stay quiet so a screen reader doesn't talk over the morse
-  desk.status.setAttribute('aria-live', tone ? 'assertive' : 'off');
-  desk.status.className = `status ${tone}`;
-  desk.status.replaceChildren(...(typeof text === 'string' ? [text] : text));
+/** Hands out presses one at a time to whoever is waiting for the next one. */
+function presses() {
+  let waiting: ((c: string) => void) | undefined;
+  return {
+    push(c: string) {
+      const w = waiting;
+      waiting = undefined;
+      w?.(c);
+    },
+    next: () => new Promise<string>((r) => (waiting = r)),
+  };
 }
 
 /** Picks what to ask, never the same thing twice running. */
@@ -64,42 +44,83 @@ function chooser(pool: string[], focus: string[], stat: 'heard' | 'sent') {
   };
 }
 
+/** New letters, one at a time. Each one shows itself and sounds until you
+ * press it, then you get asked about the ones you have so far. */
 export const meet = (chars: string[]): Drill => (desk) => {
   let alive = true;
-  const tiles = chars.map((char) =>
-    h('button', { type: 'button', class: 'tile', onclick: () => void play(char) }, h('b', {}, label(char)), marks(codeOf(char))));
-  const go = h('button', { type: 'button', class: 'primary', disabled: true, onclick: () => desk.done({ right: 1, total: 1, missed: [], pass: true }) }, 'I know the sounds, drill me');
-  desk.body.append(h('div', { class: 'tiles' }, ...tiles), h('div', { class: 'row' }, go));
+  let showing = '';
+  const press = presses();
+  const keys = board(chars, { onPress: press.push, onEnter: () => showing && void desk.lcd.play(compose(showing, speed(desk))) });
+  desk.body.append(keys.el);
+  const play = (c: string) => desk.lcd.play(compose(c, speed(desk)));
 
-  async function play(char: string): Promise<boolean> {
+  async function introduce(c: string) {
+    showing = c;
+    desk.lcd.show(c);
+    desk.tell(`This is ${label(c)}. Listen, then press it.`);
+    keys.set();
+    keys.set('show', c);
+    let pressed = false;
+    void (async () => {
+      while (alive && !pressed) {
+        await play(c);
+        await pause(700);
+      }
+    })();
+    while ((await press.next()) !== c);
+    pressed = true;
     practiced();
-    const message = compose(char, speed(desk));
-    tiles.forEach((t, i) => t.classList.toggle('on', chars[i] === char));
-    tell(desk, `This is ${label(char)}. Listen to the whole sound, don't count.`);
-    const ended = await say(message);
-    if (ended && alive) drawTape(desk.tape, message);
-    return ended;
+    keys.set();
+    keys.set('right', c);
+    desk.lcd.tone('good');
+    await play(c);
+    await pause(350);
+  }
+
+  async function quiz(c: string) {
+    if (!alive) return;
+    keys.set();
+    desk.lcd.ask();
+    desk.tell('Which one was that?');
+    showing = c;
+    void play(c);
+    let first = true;
+    for (;;) {
+      const got = await press.next();
+      if (!alive) return;
+      practiced();
+      const good = got === c;
+      if (first) recordHeard(progress, c, good);
+      desk.score.add(good, { helped: !first });
+      first = false;
+      desk.lcd.show(c, { tone: good ? 'good' : 'bad' });
+      desk.tell(good ? `${label(c)}, right.` : `That was ${label(c)}. Press it.`, true);
+      if (good) break;
+      keys.set('wrong', got);
+      keys.set('show', c);
+      void play(c);
+    }
+    keys.set();
+    keys.set('right', c);
+    await pause(500);
+    await breathe();
   }
 
   void (async () => {
-    for (const char of chars) {
-      for (let i = 0; i < 3; i++) {
-        // stops for good once they start pressing letters themselves
-        if (!alive || !(await play(char))) return;
-        await pause(450);
+    for (let i = 0; i < chars.length && alive; i++) {
+      const sofar = chars.slice(0, i + 1);
+      keys.only(sofar);
+      await introduce(chars[i]);
+      if (i) {
+        const rest = shuffle(sofar.slice(0, -1));
+        for (const c of [chars[i], rest[0], chars[i]]) await quiz(c);
       }
-      if (!alive) return;
-      await pause(300);
+      if (alive) desk.fill((i + 1) / chars.length);
     }
-    go.disabled = false;
-    tell(desk, 'Press any of them to hear it again.');
+    if (alive) desk.done({ right: 1, total: 1, missed: [], pass: true });
   })();
-  // pressing a letter skips ahead, so the button opens up either way
-  tiles.forEach((t) => t.addEventListener('click', () => (go.disabled = false)));
-  return () => ((alive = false), hush());
+  return () => ((alive = false), keys.close(), hush());
 };
-
-const TYPED: Record<string, string> = { '=': '<BT>', '+': '<AR>' };
 
 interface HearOptions {
   pool: string[];
@@ -114,15 +135,13 @@ interface HearOptions {
   count?: number;
 }
 
-const shuffle = <T>(list: T[]) => list.map((v) => [random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
-
 export const hear = ({ pool, focus = [], mode, count = 20 }: HearOptions): Drill => (desk) => {
   // mixing in every letter so far would take all day, the shakiest few will do
   const rest = pool.filter((c) => !focus.includes(c)).sort((a, b) => weight(progress, b) - weight(progress, a));
   const asking = mode === 'fill' && focus.length ? [...focus, ...rest.slice(0, 7)] : pool;
   const levels = new Map(asking.map((c) => [c, mode === 'fill' ? headStart(progress, c, focus.includes(c) || !focus.length) : 0]));
-  const noHints = mode === 'once' || mode === 'strikes';
   const choose = chooser(pool, focus, 'heard');
+  const press = presses();
   let deck: string[] = [];
   let alive = true;
   let asked = 0;
@@ -130,146 +149,125 @@ export const hear = ({ pool, focus = [], mode, count = 20 }: HearOptions): Drill
   let strikes = 0;
   let char = '';
   let endedAt = 0;
-  let firstTry = true;
   let helped = false;
   let hints = 0;
-  let busy = true;
+  let open = false;
   let missed: string[] = [];
 
-  // a big pad is quicker to search in order
-  const layout = asking.length > 12 ? [...asking].sort((a, b) => Number(a.length > 1) - Number(b.length > 1) || Number(/\d/.test(a)) - Number(/\d/.test(b)) || a.localeCompare(b)) : asking;
-  const keys = new Map(layout.map((c) => [c, h('button', { type: 'button', class: 'letter', onclick: () => void answer(c) }, h('span', {}, label(c)), mode === 'fill' && h('i', { class: 'fill' }))]));
-  const lives = h('p', { class: 'strikes', role: 'status' });
-  const hintButton = h('button', { type: 'button', onclick: () => void hint() }, 'Hint');
-  desk.body.append(
-    mode === 'strikes' ? lives : '',
-    h('div', { class: `letters${asking.length > 12 ? ' many' : ''}` }, ...keys.values()),
-    h('div', { class: 'row' },
-      h('button', { type: 'button', onclick: () => void replay() }, 'Play again'),
-      mode === 'once' ? h('button', { type: 'button', onclick: () => void answer('') }, "Don't know") : mode === 'strikes' ? '' : hintButton),
-    h('p', { class: 'hint' }, mode === 'fill' ? 'Fill every letter to finish. Quick answers fill faster, hints fill slower. You can type too, and Enter plays it again.' : 'You can type the answer. Enter plays it again.'),
-  );
+  const keys = board(asking, { onPress: press.push, onEnter: () => void replay() });
+  const hintButton = button('Hint', () => void hint(), '', 'hint');
+  desk.body.append(keys.el, h('div', { class: 'row center' },
+    button('Again', () => void replay(), '', 'again'),
+    mode === 'once' ? button("Don't know", () => press.push('')) : mode === 'strikes' ? '' : hintButton));
 
-  const paint = () => keys.forEach((k, c) => k.style.setProperty('--fill', String(levels.get(c) ?? 0)));
-  const full = () => [...levels.values()].filter((l) => l >= 1).length;
-  const over = () => (mode === 'fill' ? full() === asking.length : mode === 'count' ? asked === count : asked > 0 && !deck.length);
+  const paint = () => levels.forEach((l, c) => keys.fill(c, l));
+  const over = () => (mode === 'fill' ? [...levels.values()].every((l) => l >= 1) : mode === 'count' ? asked === count : asked > 0 && !deck.length);
+  const lives = () => mode === 'strikes' && desk.lcd.corner.replaceChildren(...[0, 1, 2].map((i) => h('i', { class: `life${i < 3 - strikes ? '' : ' lost'}` })));
 
   function deal() {
     asked = right = strikes = 0;
     missed = [];
     deck = mode === 'once' ? shuffle(pool) : mode === 'strikes' ? [...shuffle(pool), ...(pool.length > 20 ? [] : shuffle(pool))] : [];
-    lives.textContent = 'Three misses and it starts over.';
+    lives();
   }
 
   function pick(): string {
     if (mode === 'count') return choose();
     if (mode !== 'fill') return deck.pop()!;
-    const open = asking.filter((c) => levels.get(c)! < 1);
+    const empty = asking.filter((c) => levels.get(c)! < 1);
     // a full one sneaks in now and then, or the last letter would be a giveaway
-    const from = (open.length < 3 ? [...open, ...open, ...shuffle(asking.filter((c) => !open.includes(c))).slice(0, 3)] : open).filter((c, _, all) => c !== char || all.every((x) => x === char));
+    const from = (empty.length < 3 ? [...empty, ...empty, ...shuffle(asking.filter((c) => !empty.includes(c))).slice(0, 3)] : empty).filter((c, _, all) => c !== char || all.every((x) => x === char));
     return pickWeighted(random, from, (c) => 1.3 - levels.get(c)!);
   }
 
   async function play() {
     const message = compose(char, speed(desk));
     endedAt = performance.now() + (message.duration + 0.15) * 1000;
-    await say(message);
+    await desk.lcd.play(message);
   }
   const replay = () => {
-    if (busy) return;
-    if (!noHints) helped = true;
+    if (!open) return;
+    if (mode === 'fill' || mode === 'count') helped = true;
     return play();
   };
+  /** First the dits and dahs, then the answer. */
+  function hint() {
+    if (!open) return;
+    helped = true;
+    if (++hints > 1) return keys.set('show', char);
+    desk.lcd.show(char, { hide: true });
+    void play();
+  }
 
-  async function next() {
-    if (!alive) return;
-    if (over()) return desk.done(result(right, asked, missed, mode === 'count' ? 0.85 : 0));
+  async function question() {
     char = pick();
     asked++;
-    if (mode === 'fill') desk.count(full(), asking.length, 'full');
-    else desk.count(asked, mode === 'count' ? count : asked + deck.length);
-    firstTry = true;
     helped = false;
     hints = 0;
-    busy = false;
-    hintButton.textContent = 'Hint';
-    drawTape(desk.tape, BLANK);
-    keys.forEach((k) => k.classList.remove('wrong', 'right'));
-    tell(desk, 'What was that?');
-    await play();
-  }
-
-  /** First the dits and dahs, then the answer. */
-  async function hint() {
-    if (busy) return;
-    helped = true;
-    hints++;
-    if (hints === 1) {
-      hintButton.textContent = 'Tell me';
-      tell(desk, ['It looks like ', marks(codeOf(char))]);
-      await play();
-    } else void answer('');
-  }
-
-  async function answer(guess: string) {
-    if (!alive || busy || !char || (guess && !asking.includes(guess))) return;
-    practiced();
-    const good = guess === char;
-    const seconds = Math.max(0.1, (performance.now() - endedAt) / 1000);
-    if (firstTry) {
-      recordHeard(progress, char, good && hints === 0, seconds);
-      desk.score.add(good, { seconds, helped });
-      if (good && hints === 0) right++;
-      else missed.push(char);
-    }
-    if (mode === 'fill' && (good || firstTry)) levels.set(char, fill(levels.get(char)!, good, seconds, helped || !firstTry));
-    paint();
-    firstTry = false;
-    drawTape(desk.tape, compose(char, speed(desk)));
-
-    if (mode === 'strikes' && !good) {
-      busy = true;
-      strikes++;
-      lives.textContent = strikes >= 3 ? 'Three misses. From the top.' : `${strikes} ${strikes === 1 ? 'miss' : 'misses'}, ${3 - strikes} left.`;
-      tell(desk, `That was ${label(char)}.`, 'bad');
-      await play();
-      await pause(900);
+    keys.set();
+    desk.lcd.ask();
+    desk.tell('What was that?');
+    open = true;
+    void play();
+    for (let first = true; ; first = false) {
+      const got = await press.next();
       if (!alive) return;
-      if (strikes >= 3) deal();
-      else deck.unshift(char); // comes back at the end
-      await breathe();
-      return next();
+      practiced();
+      const good = got === char;
+      const seconds = Math.max(0.1, (performance.now() - endedAt) / 1000);
+      if (first) {
+        recordHeard(progress, char, good && !hints, seconds);
+        desk.score.add(good, { seconds, helped });
+        if (good && !hints) right++;
+        else missed.push(char);
+      }
+      if (mode === 'fill' && (good || first)) levels.set(char, fill(levels.get(char)!, good, seconds, helped || !first));
+      paint();
+      desk.lcd.show(char, { tone: good ? 'good' : 'bad' });
+      desk.tell(good ? `${label(char)}, right.` : `That was ${label(char)}.`, true);
+      if (good) {
+        keys.set();
+        keys.set('right', char);
+        open = false;
+        return void (await pause(450));
+      }
+      if (got) keys.set('wrong', got);
+      if (mode === 'once' || mode === 'strikes') {
+        open = false;
+        if (mode === 'strikes') {
+          strikes++;
+          lives();
+        }
+        await play();
+        await pause(700);
+        if (!alive || mode === 'once') return;
+        if (strikes >= 3) {
+          desk.tell('Three misses. From the top.', true);
+          await pause(900);
+          deal();
+        } else deck.unshift(char); // comes back at the end
+        return;
+      }
+      keys.set('show', char);
+      void play();
     }
-    if (good || mode === 'once') {
-      busy = true;
-      if (good) keys.get(char)!.classList.add('right');
-      tell(desk, good ? `${label(char)}, right.` : `That was ${label(char)}.`, good ? 'good' : 'bad');
-      await pause(good ? 450 : 1000);
-      await breathe();
-      return next();
-    }
-    if (guess) keys.get(guess)!.classList.add('wrong');
-    tell(desk, `${guess ? `Not ${label(guess)}. ` : ''}That was ${label(char)}. Press it to go on.`, 'bad');
-    await breathe();
-    if (alive && !busy) await play();
   }
 
-  const type = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Enter') {
-      // someone tabbing between the buttons needs Enter to press them
-      if (e.target instanceof HTMLElement && e.target.matches('button:focus-visible')) return;
-      e.preventDefault();
-      void replay();
-    } else if (e.key.length === 1 && e.key !== ' ') void answer(TYPED[e.key] ?? e.key.toUpperCase());
-  };
-  window.addEventListener('keydown', type);
-  deal();
-  paint();
-  void next();
+  void (async () => {
+    deal();
+    paint();
+    while (alive && !over()) {
+      await question();
+      if (!alive) return;
+      desk.fill(mode === 'fill' ? [...levels.values()].reduce((a, b) => a + b, 0) / asking.length : asked / (mode === 'count' ? count : asked + deck.length));
+      await breathe();
+    }
+    if (alive) desk.done(result(right, asked, missed, mode === 'count' ? 0.85 : 0));
+  })();
   return () => {
     alive = false;
-    window.removeEventListener('keydown', type);
+    keys.close();
+    desk.lcd.corner.replaceChildren();
     hush();
   };
 };
@@ -283,22 +281,25 @@ export const send = (pool: string[], focus: string[], count: number): Drill => (
   let busy = false;
   const missed: string[] = [];
   const choose = chooser(pool, focus, 'sent');
-  const prompt = h('p', { class: 'prompt' });
-  const pad = keypad({ onChar: (c) => void check(c), patience: 3.2, tape: desk.tape, onDown: hush });
-  desk.body.append(prompt, pad.el, h('div', { class: 'row' },
-    h('button', { type: 'button', onclick: () => void say(compose(char, speed(desk))) }, 'Hear it')));
+  const pad = keypad({ onChar: (c) => void check(c), patience: 3.2, live: desk.lcd.keyed, onDown: hush });
+  desk.body.append(pad.el, h('div', { class: 'row center' },
+    button('Show me', () => show(true), '', 'ear')));
 
+  /** The code stays up until they have it, then they are on their own. */
+  function show(codes: boolean) {
+    desk.lcd.show(char, { codes });
+    if (codes) void desk.lcd.play(compose(char, { charWpm: settings.sendWpm, overallWpm: settings.sendWpm }));
+  }
   function next() {
     if (!alive) return;
     if (asked === count) return desk.done(result(right, count, missed, 0.8));
     char = choose();
-    desk.count(++asked, count);
+    desk.fill(asked++ / count);
     firstTry = true;
     busy = false;
-    prompt.textContent = label(char);
     pad.clear();
-    drawTape(desk.tape, BLANK);
-    tell(desk, `Send ${label(char)}.`);
+    desk.tell(`Send ${label(char)}.`, true);
+    show(strength(progress.chars[char]?.sent) < 0.5);
   }
 
   async function check(c: Keyed) {
@@ -315,14 +316,18 @@ export const send = (pool: string[], focus: string[], count: number): Drill => (
     if (good) {
       busy = true;
       const tip = critique(c);
-      tell(desk, `${label(char)}, good. ${tip}`, 'good');
-      await pause(tip ? 1600 : 700);
+      desk.lcd.tone('good');
+      desk.lcd.note(tip);
+      desk.tell(`${label(char)}, good. ${tip}`, true);
+      await pause(tip ? 1700 : 650);
       await breathe();
-      next();
-    } else {
-      const sent = c.text === '*' ? "That isn't a letter." : `That came out as ${label(c.text)}.`;
-      tell(desk, [`${sent} ${label(char)} is `, marks(codeOf(char))], 'bad');
+      return next();
     }
+    desk.lcd.tone('bad');
+    desk.tell(`${c.text === '*' ? "That isn't a letter." : `That came out as ${label(c.text)}.`} Try ${label(char)} again.`, true);
+    desk.lcd.note(c.text === '*' ? '' : `You sent ${label(c.text)}`);
+    await pause(900);
+    if (alive && !busy) show(true);
   }
 
   next();
@@ -346,58 +351,83 @@ function texts(step: TextStep): () => string {
 }
 
 const squash = (s: string) => s.toUpperCase().replace(/\s+/g, '');
+const PLAIN = ALL_CHARS.filter((c) => c.length === 1);
 
-function copyBox(name: string, onsubmit: () => void) {
-  const input = h('input', { id: 'copy', type: 'text', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false' });
-  const check = h('button', { type: 'submit', class: 'primary' }, 'Check');
-  const form = h('form', { class: 'copy' }, h('label', { for: 'copy' }, name), h('div', { class: 'send' }, input, check));
-  form.addEventListener('submit', (e) => (e.preventDefault(), onsubmit()));
-  return { form, input, check };
+/** Type what you hear, straight onto the display. With a length it checks
+ * itself when the last spot is full, without one you say when you are done. */
+function catcher(desk: Desk, chars: string[], blind: boolean, onDone: (got: string) => void) {
+  let text = '';
+  let shape: number[] | undefined;
+  let length: number | undefined;
+  let open = false;
+  const paint = () => desk.lcd.typed(text, shape);
+  const finish = () => {
+    if (!open || !text) return;
+    open = false;
+    onDone(text);
+  };
+  const keys = board(chars, {
+    onPress(c) {
+      if (!open || text.length >= (length ?? 16)) return;
+      text += c;
+      paint();
+      if (text.length === length) setTimeout(finish, 120);
+    },
+    onBack() {
+      if (!open) return;
+      text = text.slice(0, -1);
+      paint();
+    },
+    onDone: blind ? finish : undefined,
+  });
+  return {
+    ...keys,
+    ask(words?: number[]) {
+      text = '';
+      shape = words;
+      length = words?.reduce((a, b) => a + b, 0);
+      open = true;
+      desk.lcd.ask();
+      paint();
+    },
+    giveUp() {
+      if (!open) return;
+      open = false;
+      onDone(text || ' ');
+    },
+  };
 }
-
-/** The right text with the characters they got wrong marked. */
-function compare(wanted: string, got: string): Node[] {
-  const given = squash(got);
-  let i = 0;
-  return [...wanted].map((c) => (c === ' ' ? document.createTextNode(' ') : h('span', { class: given[i++] === c ? '' : 'slip' }, c)));
-}
+/** Which letters they got wrong, by position. */
+const slipsIn = (wanted: string, got: string) => [...squash(wanted)].flatMap((c, i) => (squash(got)[i] === c ? [] : [i]));
 
 export const copy = (step: TextStep): Drill => (desk) => {
   let alive = true;
   let asked = 0;
   let right = 0;
   let text = '';
-  let checked = false;
+  let open = false;
   const missed: string[] = [];
   const choose = texts(step);
-  const box = copyBox('What you hear', () => void check());
-  desk.body.append(box.form, h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => (void play(), box.input.focus()) }, 'Play again')));
-
-  const play = () => say(compose(text, speed(desk)));
+  // real calls and reports don't tell you how long they are
+  const blind = step.text === 'calls' || step.text === 'exchanges';
+  const box = catcher(desk, step.known?.filter((c) => c.length === 1) ?? PLAIN, blind, (got) => void check(got));
+  const play = () => desk.lcd.play(compose(text, speed(desk)));
+  desk.body.append(box.el, h('div', { class: 'row center' }, button('Again', () => open && void play(), '', 'again'), button('Show me', box.giveUp, '', 'hint')));
 
   function next() {
     if (!alive) return;
     if (asked === step.count) return desk.done(result(right, step.count, missed, 0.8));
     text = choose();
-    desk.count(++asked, step.count);
-    checked = false;
-    box.input.value = '';
-    box.input.readOnly = false;
-    box.check.textContent = 'Check';
-    box.input.focus();
-    drawTape(desk.tape, BLANK);
-    tell(desk, 'Listen, then type it.');
+    desk.fill(asked++ / step.count);
+    desk.tell('Listen, then type it.');
+    open = true;
+    box.ask(blind ? undefined : text.split(' ').map((w) => w.length));
     void play();
   }
 
-  async function check() {
-    if (checked) return next();
-    const got = box.input.value;
-    if (!got.trim()) return void play();
+  async function check(got: string) {
     practiced();
-    checked = true;
-    box.input.readOnly = true;
-    box.check.textContent = 'Next';
+    open = false;
     const wanted = squash(text);
     // cut numbers count either way, 5NN or 599
     const good = squash(got) === wanted || (step.text === 'exchanges' && uncut(squash(got)) === uncut(wanted));
@@ -409,19 +439,22 @@ export const copy = (step: TextStep): Drill => (desk) => {
       saveProgress();
     }
     hush();
-    drawTape(desk.tape, compose(text, { charWpm: speed(desk).charWpm, overallWpm: speed(desk).charWpm }));
-    const meaning = SHORTHAND[text] && step.text === 'shorthand' ? `, ${SHORTHAND[text]}` : '';
-    tell(desk, good ? `${text}${meaning}. Right.` : ['It was ', h('b', {}, ...compare(text, got)), `${meaning}.`], good ? 'good' : 'bad');
-    const now = asked;
-    if (good) {
-      await pause(meaning ? 1800 : 900);
-      await breathe();
-      if (asked === now && checked) next();
+    const meaning = step.text === 'shorthand' ? (SHORTHAND[text] ?? '') : '';
+    desk.lcd.show(text, { tone: good ? 'good' : 'bad', slips: good ? [] : slipsIn(text, got) });
+    desk.lcd.note(meaning);
+    desk.tell(good ? `${text}. ${meaning} Right.` : `It was ${text}. ${meaning}`, true);
+    if (good) await pause(meaning ? 1700 : 800);
+    else {
+      // hear it once more with the answer in front of you
+      await play();
+      await pause(1100);
     }
+    await breathe();
+    next();
   }
 
   next();
-  return () => ((alive = false), hush());
+  return () => ((alive = false), box.close(), hush());
 };
 
 export const sendText = (step: TextStep): Drill => (desk) => {
@@ -430,34 +463,39 @@ export const sendText = (step: TextStep): Drill => (desk) => {
   let right = 0;
   let text = '';
   let wanted: string[] = [];
+  let letters: string[] = [];
   let at = 0;
   let slips = 0;
   let tip = '';
   let busy = false;
   const missed: string[] = [];
   const choose = texts(step);
-  const prompt = h('p', { class: 'prompt text' });
-  const pad = keypad({ onChar: (c) => void check(c), patience: 2.5, tape: desk.tape, onDown: hush });
-  desk.body.append(prompt, pad.el, h('div', { class: 'row' },
-    h('button', { type: 'button', onclick: () => void say(compose(text, { charWpm: settings.sendWpm, overallWpm: settings.sendWpm })) }, 'Hear it'),
-    h('button', { type: 'button', onclick: restart }, 'Start over')));
+  const pad = keypad({ onChar: (c) => void check(c), patience: 2.5, live: desk.lcd.keyed, onDown: hush });
+  desk.body.append(pad.el, h('div', { class: 'row center' },
+    button('Show me', () => {
+      restart(true);
+      void desk.lcd.play(compose(text, { charWpm: settings.sendWpm, overallWpm: settings.sendWpm }));
+    }, '', 'ear'),
+    button('Start over', () => restart(), '', 'again')));
 
-  function restart() {
+  function restart(codes = !!step.known) {
     at = slips = 0;
     tip = '';
     busy = false;
-    wanted = encode(text).words.flat().map((s) => s.code);
-    prompt.replaceChildren(...[...text].map((c) => h('span', {}, c)));
+    const symbols = encode(text).words.flat();
+    wanted = symbols.map((s) => s.code);
+    letters = symbols.map((s) => s.text);
     pad.clear();
-    drawTape(desk.tape, BLANK);
-    tell(desk, 'Send it at a speed you can keep even.');
+    desk.lcd.show(text, { codes });
+    desk.lcd.mark(0, 'next');
   }
 
   function next() {
     if (!alive) return;
     if (asked === step.count) return desk.done(result(right, step.count, missed, 0.75));
     text = choose();
-    desk.count(++asked, step.count);
+    desk.fill(asked++ / step.count);
+    desk.tell(`Send ${text}.`, true);
     restart();
   }
 
@@ -465,23 +503,27 @@ export const sendText = (step: TextStep): Drill => (desk) => {
     if (busy) return;
     practiced();
     const good = c.code === wanted[at];
-    const letters = [...prompt.children].filter((s) => s.textContent !== ' ');
-    const letter = letters[at]?.textContent ?? '';
-    letters[at]?.classList.add(good ? 'sent' : 'slip');
+    const letter = letters[at];
+    desk.lcd.mark(at, good ? 'sent' : 'slip');
     recordSent(progress, letter === '=' ? '<BT>' : letter, good);
     saveProgress();
-    if (!good) slips++;
+    if (!good) {
+      slips++;
+      desk.tell(`${letter} came out as ${c.text === '*' ? 'something else' : label(c.text)}. Keep going.`, true);
+    }
     tip ||= critique(c);
-    if (!good) tell(desk, `${c.text === '*' ? 'That letter was not readable' : `${letter} came out as ${label(c.text)}`}. Keep going.`, 'bad');
-    if (++at < wanted.length) return;
+    desk.lcd.mark(++at, 'next');
+    if (at < wanted.length) return;
     busy = true;
     // one slip in something long is still good copy
     const pass = slips <= Math.floor(wanted.length / 8);
     desk.score.add(pass);
     if (pass) right++;
     else missed.push(text);
-    tell(desk, `${pass ? 'Good copy.' : `${slips} ${slips === 1 ? 'letter' : 'letters'} off.`} ${tip}`, pass ? 'good' : 'bad');
-    await pause(tip || !pass ? 2000 : 1000);
+    desk.lcd.tone(pass ? 'good' : 'bad');
+    desk.lcd.note(tip);
+    desk.tell(`${pass ? 'Good copy.' : `${slips} off.`} ${tip}`, true);
+    await pause(tip || !pass ? 1900 : 900);
     await breathe();
     if (busy) next();
   }
@@ -494,7 +536,7 @@ export const sendText = (step: TextStep): Drill => (desk) => {
   };
 };
 
-const FIELDS = [['call', 'Their call'], ['report', 'Report they gave you'], ['name', 'Name'], ['town', 'Location']] as const;
+const FIELDS = [['call', 'Call', 'W1AW'], ['report', 'Report', '599'], ['name', 'Name', 'BOB'], ['town', 'Place', 'OHIO']] as const;
 
 export const qso = (count: number): Drill => (desk) => {
   let alive = true;
@@ -502,27 +544,26 @@ export const qso = (count: number): Drill => (desk) => {
   let right = 0;
   let current = makeQso(random, settings.myCall);
   let checked = false;
-  const missed: string[] = [];
   const inputs = FIELDS.map(([name]) => h('input', { id: name, type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' }));
-  const button = h('button', { type: 'submit', class: 'primary' }, 'Check');
-  const script = h('p', { class: 'script' });
+  const truth = FIELDS.map(() => h('small'));
+  const submit = h('button', { type: 'submit', class: 'primary' }, 'Check');
   const form = h('form', { class: 'fields' },
-    ...FIELDS.map(([name, text], i) => h('div', {}, h('label', { for: name }, text), inputs[i])),
-    h('div', { class: 'row' }, button, h('button', { type: 'button', onclick: () => void play() }, 'Play again')));
-  desk.body.append(form, script);
-  const play = () => say(compose(current.text, speed(desk)));
+    ...FIELDS.map(([name, text], i) => h('div', {}, h('label', { for: name }, text), inputs[i], truth[i])),
+    h('div', { class: 'row center' }, submit, button('Again', () => void play(), '', 'again')));
+  desk.body.append(form);
+  const play = () => desk.lcd.play(compose(current.text, speed(desk)));
 
   function next() {
     if (!alive) return;
-    if (asked === count) return desk.done(result(right, count * FIELDS.length, missed, 0.75));
+    if (asked === count) return desk.done(result(right, count * FIELDS.length, [], 0.75));
     current = makeQso(random, settings.myCall);
-    desk.count(++asked, count);
+    desk.fill(asked++ / count);
     checked = false;
-    inputs.forEach((i) => ((i.value = ''), (i.className = ''), i.removeAttribute('aria-invalid')));
-    script.textContent = '';
-    button.textContent = 'Check';
-    drawTape(desk.tape, BLANK);
-    tell(desk, 'Somebody came back to your CQ. Most things get sent twice.');
+    inputs.forEach((x) => ((x.value = ''), (x.className = ''), x.removeAttribute('aria-invalid')));
+    truth.forEach((t) => (t.textContent = ''));
+    submit.textContent = 'Check';
+    desk.lcd.ask();
+    desk.tell('Somebody came back to your CQ. Most things get sent twice.');
     inputs[0].focus();
     void play();
   }
@@ -534,21 +575,22 @@ export const qso = (count: number): Drill => (desk) => {
     practiced();
     hush();
     let got = 0;
-    FIELDS.forEach(([name, text], i) => {
+    FIELDS.forEach(([name], i) => {
       const tidy = name === 'report' ? uncut(squash(inputs[i].value)) : squash(inputs[i].value);
       const good = tidy === squash(current.answers[name]);
       inputs[i].className = good ? 'right' : 'wrong';
-      if (!good) {
+      if (good) got++;
+      else {
         inputs[i].setAttribute('aria-invalid', 'true');
-        missed.push(text);
-      } else got++;
+        truth[i].textContent = current.answers[name];
+      }
     });
     right += got;
     desk.score.add(got === FIELDS.length);
     desk.score.bonus(got * 10);
-    script.textContent = current.text;
-    button.textContent = asked === count ? 'See the result' : 'Next contact';
-    tell(desk, got === 4 ? 'All four right.' : `${got} of 4. It was ${Object.values(current.answers).join(', ')}.`, got === 4 ? 'good' : 'bad');
+    desk.lcd.show(current.text, { codes: false, tone: got === 4 ? 'good' : 'bad' });
+    submit.textContent = 'Next';
+    desk.tell(got === 4 ? 'All four right.' : `${got} of 4. It was ${Object.values(current.answers).join(', ')}.`, true);
   });
 
   next();
@@ -562,50 +604,46 @@ export const climb = (count: number): Drill => (desk) => {
   let wpm = desk.wpm;
   let best = 0;
   let text = '';
-  let checked = false;
   const missed: string[] = [];
-  const box = copyBox('Callsign', () => void check());
-  desk.body.append(box.form, h('p', { class: 'hint' }, 'You only hear each one once.'));
+  const box = catcher(desk, PLAIN.filter((c) => /[A-Z0-9/]/.test(c)), true, (got) => void check(got));
+  desk.body.append(box.el, h('div', { class: 'row center' }, button('Show me', box.giveUp, '', 'hint')));
+  const dial = (move = '') => desk.lcd.corner.replaceChildren(h('b', { class: `speed ${move}` }, `${wpm} wpm`));
 
   function next() {
     if (!alive) return;
     if (asked === count) {
-      const record = best > progress.topCall;
-      if (record) progress.topCall = best;
+      if (best > progress.topCall) progress.topCall = best;
       saveProgress();
-      return desk.done({ ...result(right, count, missed, 0), pass: best >= 24, note: `Fastest call copied: ${best} wpm${record ? ', your best yet' : ''}.${best >= 24 ? '' : ' Get one at 24 to pass.'}` });
+      return desk.done({ ...result(right, count, missed, 0), pass: best >= 24, headline: `${best} wpm` });
     }
     text = makeText('calls', random);
-    desk.count(++asked, count);
-    checked = false;
-    box.input.value = '';
-    box.input.focus();
-    tell(desk, `${wpm} wpm`);
-    void say(compose(text, { charWpm: wpm, overallWpm: wpm }));
+    desk.fill(asked++ / count);
+    desk.tell(`${wpm} words a minute.`);
+    box.ask();
+    void desk.lcd.play(compose(text, { charWpm: wpm, overallWpm: wpm }));
   }
 
-  async function check() {
-    if (checked || !box.input.value.trim()) return;
-    checked = true;
+  async function check(got: string) {
     practiced();
     hush();
-    const good = squash(box.input.value) === text;
-    tell(desk, good ? `${text}, right.` : ['It was ', h('b', {}, ...compare(text, box.input.value)), '.'], good ? 'good' : 'bad');
-    drawTape(desk.tape, compose(text, { charWpm: wpm, overallWpm: wpm }));
+    const good = squash(got) === text;
+    desk.lcd.show(text, { tone: good ? 'good' : 'bad', slips: good ? [] : slipsIn(text, got) });
+    desk.tell(good ? `${text}, right.` : `It was ${text}.`, true);
     desk.score.add(good);
     if (good) {
       right++;
       best = Math.max(best, wpm);
     } else missed.push(text);
     wpm = Math.max(10, Math.min(50, wpm + (good ? 1 : -1)));
-    await pause(good ? 800 : 1800);
+    dial(good ? 'up' : 'down');
+    await pause(good ? 800 : 1700);
     await breathe();
-    drawTape(desk.tape, BLANK);
     next();
   }
 
+  dial();
   next();
-  return () => ((alive = false), hush());
+  return () => ((alive = false), box.close(), desk.lcd.corner.replaceChildren(), hush());
 };
 
 export function drillFor(step: Exclude<Step, { kind: 'contest' }>): Drill {

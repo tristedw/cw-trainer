@@ -1,0 +1,145 @@
+import { compose, hush, progress, settings, saveSettings } from '../app';
+import type { TextKind } from '../core/content';
+import { LESSONS } from '../core/course';
+import { dayKey, seen, weight } from '../core/progress';
+import { LIMITS } from '../settings';
+import { desk, frame } from './desk';
+import { button, go, h, label, slider, type View } from './dom';
+import { climb, copy, hear, qso, send, sendText } from './drills';
+import type { Drill } from './desk';
+import { falling, sprint, word } from './games';
+import { icon } from './icons';
+import { keypad } from './keypad';
+
+const text = (kind: TextKind, count: number) => ({ text: kind, count });
+const met = () => {
+  const s = seen(progress);
+  return s.length >= 4 ? s : LESSONS[0].chars;
+};
+
+interface Drilling { name: string; sample: string; drill: () => Drill; byKey?: boolean }
+const DRILLS: Record<string, Drilling> = {
+  weak: {
+    name: 'Weak letters', sample: '',
+    drill: () => {
+      const order = met().slice().sort((a, b) => weight(progress, b) - weight(progress, a));
+      return hear({ pool: order.slice(0, 10), focus: order.slice(0, 5), mode: 'count', count: 30 });
+    },
+  },
+  all: { name: 'All my letters', sample: 'A-Z', drill: () => hear({ pool: met(), mode: 'count', count: 40 }) },
+  words: { name: 'Words', sample: 'THE', drill: () => copy({ kind: 'copy', ...text('words', 20) }) },
+  calls: { name: 'Callsigns', sample: 'W1AW', drill: () => copy({ kind: 'copy', ...text('calls', 20) }) },
+  exchanges: { name: 'Exchanges', sample: '5NN 042', drill: () => copy({ kind: 'copy', ...text('exchanges', 20) }) },
+  contact: { name: 'Contacts', sample: 'NAME BOB', drill: () => qso(3) },
+  'send-letters': { name: 'Letters', sample: 'K', byKey: true, drill: () => send(met(), [], 20) },
+  'send-words': { name: 'Words', sample: 'THE', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('words', 10) }) },
+  'send-calls': { name: 'Callsigns', sample: 'W1AW', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('calls', 10) }) },
+};
+
+/** Little pictures of each game being played. */
+const i = (style = '', text = '') => h('i', { style }, text);
+const DEMOS: Record<string, () => HTMLElement> = {
+  word: () => h('div', { class: 'demo d-word' }, ...['R', 'A', 'D', 'I', 'O'].map((c, n) => i(`--d:${n}`, c))),
+  fall: () => h('div', { class: 'demo d-fall' }, i('--x:12%;--d:0', 'E'), i('--x:42%;--d:1', 'T'), i('--x:70%;--d:2', 'A')),
+  'fall-key': () => h('div', { class: 'demo d-key' }, i('', 'N'), h('span', {}, h('b', { class: 'dah' }), h('b', { class: 'dit' }))),
+  sprint: () => h('div', { class: 'demo d-sprint' }, h('b', {}, '60')),
+  climb: () => h('div', { class: 'demo d-climb' }, ...[20, 24, 28, 32, 36].map((_, n) => i(`--d:${n}`))),
+  contest: () => h('div', { class: 'demo d-contest' }, i('--d:0', 'CQ'), i('--d:1', 'W1AW'), i('--d:2', '5NN')),
+};
+const best = (id: string) => (progress.games[id] ? String(progress.games[id]) : '');
+const GAMES: [id: string, name: string, href: string, best: () => string][] = [
+  ['contest', 'Contest', '#/contest', () => (progress.contests.length ? `${Math.max(...progress.contests.map((c) => c.qsos))} contacts` : '')],
+  ['fall', 'Falling letters', '#/arcade/fall', () => best('fall')],
+  ['fall-key', 'Knock them out', '#/arcade/fall-key', () => best('fall-key')],
+  ['sprint', 'Sixty seconds', '#/arcade/sprint', () => best('sprint')],
+  ['word', 'Word of the day', '#/arcade/word', () => (progress.words[dayKey(new Date())] ? `${progress.words[dayKey(new Date())]} wpm` : '')],
+  ['climb', 'Callsign climb', '#/practice/climb', () => (progress.topCall ? `${progress.topCall} wpm` : '')],
+];
+
+export function play(): View {
+  const cards = GAMES.map(([id, name, href, score]) => h('li', {}, h('a', { href }, DEMOS[id](), h('span', {}, h('b', {}, name), h('small', {}, score())))));
+  // one demo runs at a time, so the page isn't all moving at once
+  let n = 0;
+  const turn = (to: number) => cards.forEach((c, x) => c.classList.toggle('on', x === to));
+  turn(0);
+  const timer = window.setInterval(() => turn(++n % cards.length), 3600);
+  const weak = met().slice().sort((a, b) => weight(progress, b) - weight(progress, a)).slice(0, 3).map(label).join(' ');
+  const list = (byKey: boolean, ...more: [string, string, string][]) => h('ul', { class: 'chips' },
+    ...[...Object.entries(DRILLS).filter(([, d]) => !!d.byKey === byKey).map(([id, d]): [string, string, string] => [id, d.name, id === 'weak' ? weak : d.sample]), ...more].map(([id, name, sample]) =>
+      h('li', {}, h('a', { href: `#/practice/${id}` }, h('b', {}, sample), h('small', {}, name)))));
+  return {
+    title: 'Play',
+    leave: () => clearInterval(timer),
+    el: h('div', { class: 'page' },
+      h('h1', { class: 'sr-only' }, 'Play'),
+      h('ul', { class: 'games' }, ...cards),
+      h('section', { class: 'stage' }, h('h2', {}, icon('ear'), 'Listen'), list(false, ['play', 'Type your own', 'ABC'])),
+      h('section', { class: 'stage' }, h('h2', {}, icon('key'), 'Send'), list(true, ['key', 'Just the key', '. _']))),
+  };
+}
+
+export function arcade(id: string): View {
+  switch (id) {
+    case 'word': return word();
+    case 'fall': return falling(false);
+    case 'fall-key': return falling(true);
+    case 'sprint': return sprint();
+    default: return play();
+  }
+}
+
+export function practice(id: string): View {
+  if (id === 'play') return playText();
+  if (id === 'key') return freeKey();
+  const climbing = id === 'climb';
+  const p = climbing ? { name: 'Callsign climb', drill: () => climb(25), byKey: true } : DRILLS[id];
+  if (!p) return play();
+  const d = desk({
+    exit: '#/play', wpm: climbing ? 20 : settings.overallWpm, pace: !p.byKey,
+    drill: (x) => p.drill()(x),
+    after: (r, again) => ({ passed: r.pass, buttons: [button('Again', again, 'primary big', 'again'), button('Done', go('#/play'))] }),
+  });
+  return { title: p.name, full: true, el: d.el, leave: d.leave };
+}
+
+/** Send anything, see what it reads as. */
+function freeKey(): View {
+  const f = frame({ exit: '#/play' });
+  let sent = '';
+  const pad = keypad({
+    live: f.lcd.keyed,
+    onChar: (c) => {
+      sent = (sent + (c.text === '*' ? '?' : label(c.text))).slice(-10);
+      f.lcd.show(sent, { codes: false });
+      f.lcd.corner.replaceChildren(h('b', {}, `${Math.round(1.2 / pad.reader.dit)} wpm`));
+      f.tell(label(c.text), true);
+    },
+    onSpace: () => (sent += ' '),
+  });
+  f.lcd.note('Send anything');
+  f.body.append(pad.el);
+  return { title: 'Just the key', full: true, el: f.el, leave: pad.close };
+}
+
+/** Type anything, hear and see it. */
+function playText(): View {
+  const f = frame({ exit: '#/play', speed: () => slider('Speed', settings.overallWpm, LIMITS.overallWpm, 'wpm', (v) => ((settings.overallWpm = v), (settings.charWpm = Math.max(v, settings.charWpm)), saveSettings())) });
+  const input = h('input', { id: 'text', type: 'text', 'aria-label': 'Message', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 60 });
+  input.value = settings.text;
+  const show = () => f.lcd.show(input.value || ' ');
+  input.addEventListener('input', () => {
+    hush();
+    settings.text = input.value;
+    saveSettings();
+    show();
+  });
+  const form = h('form', { class: 'one' }, input, h('button', { type: 'submit', class: 'primary' }, icon('play'), 'Play'));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const message = compose(input.value, settings);
+    if (message.marks.length) void f.lcd.play(message);
+  });
+  f.body.append(form);
+  show();
+  return { title: 'Type your own', full: true, el: f.el, leave: hush };
+}

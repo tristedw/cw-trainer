@@ -1,42 +1,37 @@
 import { settings } from '../app';
 import { Sidetone } from '../audio/sidetone';
 import { Keyer, KeyReader, type Keyed, type Paddle } from '../core/key';
-import type { Mark, SentSymbol } from '../core/timing';
+import type { Mark } from '../core/timing';
 import { h } from './dom';
-import { drawTape } from './tape';
 
 interface Options {
   onChar: (c: Keyed) => void;
   onSpace?: () => void;
   /** Dits of silence that end a character */
   patience?: number;
-  tape?: HTMLCanvasElement;
+  /** Called while keying with how long each press of this letter is so far */
+  live?: (lengths: number[], dit: number) => void;
   onDown?: () => void;
 }
 
-const KEEP = 40; // seconds of tape
-
 /** The on screen key. One pad to tap, or two if paddles are picked in settings. */
-export function keypad({ onChar, onSpace, patience, tape, onDown }: Options) {
+export function keypad({ onChar, onSpace, patience, live, onDown }: Options) {
   const tone = new Sidetone(settings.pitch, settings.keyVolume / 100);
   const began = performance.now();
   const clock = () => (performance.now() - began) / 1000;
-  let symbols: SentSymbol[] = [];
   let sent: Mark[] = [];
-  let origin = 0;
-  let touched = false;
+  let ended = false;
   let openAt = 0;
 
   const reader = new KeyReader(settings.sendWpm, (c) => {
-    symbols.push({ text: c.text, code: c.code, start: c.start, end: c.end });
+    ended = true;
     onChar(c);
   }, onSpace, patience);
 
-  function begin(t: number) {
-    if (!touched) origin = t;
-    touched = true;
-    sent = sent.filter((m) => t - m.end < KEEP);
-    symbols = symbols.filter((s) => t - s.end < KEEP);
+  function begin() {
+    // the last letter stays up until the next one starts
+    if (ended) sent = [];
+    ended = false;
     onDown?.();
   }
 
@@ -87,10 +82,10 @@ export function keypad({ onChar, onSpace, patience, tape, onDown }: Options) {
   };
 
   if (settings.key === 'straight') {
-    const pad = h('button', { type: 'button', class: 'key' }, h('b', {}, 'Tap key'), h('span', {}, 'Short press for a dit, long for a dah. Space bar works too.'));
+    const pad = h('button', { type: 'button', class: 'key', 'aria-label': 'Morse key. Short press for a dit, long for a dah. The space bar works too.' }, h('span', {}, h('i', { class: 'dit' }), 'tap'), h('span', {}, h('i', { class: 'dah' }), 'hold'));
     keys(['Space'], () => {
       const t = clock();
-      begin(t);
+      begin();
       openAt = t;
       tone.down();
       reader.down(t);
@@ -106,7 +101,7 @@ export function keypad({ onChar, onSpace, patience, tape, onDown }: Options) {
     let at = 0;
     const keyer = new Keyer(() => 1.2 / settings.sendWpm, (seconds) => {
       const t = clock();
-      begin(t);
+      begin();
       if (t - at > 0.05) at = t;
       tone.pulse(seconds);
       reader.down(at);
@@ -115,7 +110,7 @@ export function keypad({ onChar, onSpace, patience, tape, onDown }: Options) {
       at += seconds + 1.2 / settings.sendWpm;
     }, (seconds, then) => undo.push(clearLater(window.setTimeout(then, seconds * 1000))));
     for (const [side, code, hint] of [['dit', 'KeyZ', 'Z'], ['dah', 'KeyX', 'X']] as [Paddle, string, string][]) {
-      const pad = h('button', { type: 'button', class: 'key' }, h('b', {}, side === 'dit' ? 'Dit' : 'Dah'), h('span', {}, `or hold ${hint}`));
+      const pad = h('button', { type: 'button', class: 'key', 'aria-label': `${side} paddle, or hold ${hint}` }, h('span', {}, h('i', { class: side }), hint));
       keys([code], () => keyer.press(side), () => keyer.release(side), pad);
     }
   }
@@ -124,17 +119,7 @@ export function keypad({ onChar, onSpace, patience, tape, onDown }: Options) {
   const loop = () => {
     const t = clock();
     reader.tick(t);
-    if (tape && touched) {
-      // stop the paper when nothing has been sent for a while
-      const last = reader.isDown ? t : Math.max(...sent.map((m) => m.end), 0);
-      const now = Math.min(t, last + 1.5) - origin;
-      const all = reader.isDown ? [...sent, { start: openAt, end: Infinity }] : sent;
-      drawTape(tape, {
-        marks: all.map((m) => ({ start: m.start - origin, end: m.end - origin })),
-        symbols: symbols.map((s) => ({ ...s, start: s.start - origin, end: s.end - origin })),
-        duration: now,
-      }, now);
-    }
+    if (live && !ended && (sent.length || reader.isDown)) live([...sent.map((m) => m.end - m.start), ...(settings.key === 'straight' && reader.isDown ? [t - openAt] : [])], reader.dit);
     frame = requestAnimationFrame(loop);
   };
   loop();
@@ -144,8 +129,7 @@ export function keypad({ onChar, onSpace, patience, tape, onDown }: Options) {
     reader,
     clear() {
       sent = [];
-      symbols = [];
-      touched = false;
+      ended = false;
       reader.reset();
     },
     close() {

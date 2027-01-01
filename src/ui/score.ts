@@ -1,19 +1,23 @@
-import { progress, saveProgress } from '../app';
+import { progress, saveProgress, settings } from '../app';
 import { fx } from '../audio/fx';
 import { collect, earn, points, rank } from '../core/game';
 import { dayKey } from '../core/progress';
-import { settings } from '../app';
 import { h } from './dom';
+import { icon } from './icons';
 
 export interface Scorer {
   el: HTMLElement;
+  /** XP so far */
+  total: () => number;
   /** Count an answer. Returns the XP it was worth. */
   add: (right: boolean, how?: { seconds?: number; helped?: boolean }) => number;
   /** XP that isn't for one answer */
   bonus: (xp: number) => void;
-  /** What to show for it at the end */
+  /** Ranks, goals and badges earned on the way */
   wrapUp: () => HTMLElement;
 }
+
+export const news = (what: string, name: string) => h('li', {}, h('span', {}, what), h('b', {}, name));
 
 export function scorer(): Scorer {
   const before = progress.xp;
@@ -21,7 +25,7 @@ export function scorer(): Scorer {
   let combo = 0;
   let total = 0;
   const run = h('span', { class: 'combo', hidden: true });
-  const xp = h('span', {}, '0 XP');
+  const xp = h('span', { class: 'xp' }, '0 XP');
   const el = h('p', { class: 'hud' }, run, xp);
 
   function bonus(amount: number) {
@@ -34,13 +38,15 @@ export function scorer(): Scorer {
   return {
     el,
     bonus,
+    total: () => total,
     add(right, { seconds, helped = false } = {}) {
       fx(right ? 'right' : 'wrong');
       combo = right ? (helped ? combo : combo + 1) : 0;
       progress.combo = Math.max(progress.combo, combo);
       const worth = right ? points(combo, seconds, helped) : 0;
       bonus(worth);
-      run.textContent = `${combo} in a row`;
+      run.replaceChildren(icon('streak'), String(combo));
+      run.title = `${combo} in a row`;
       run.hidden = combo < 3;
       return worth;
     },
@@ -50,14 +56,11 @@ export function scorer(): Scorer {
       saveProgress();
       const r = rank(progress.xp);
       const today = progress.xpDays[dayKey(now)] ?? 0;
-      const news = [
-        rank(before).name !== r.name && ['New rank', r.name],
-        goalBefore < settings.goal && today >= settings.goal && ['Daily goal', `${settings.goal} XP done`],
-        ...badges.map((b) => ['New badge', b.name]),
-      ].filter((n): n is string[] => !!n);
-      return h('div', { class: 'wrap' },
-        h('p', { class: 'xp' }, `+${total} XP`, h('small', {}, r.next ? ` ${r.left} more to ${r.next}` : '')),
-        ...news.map(([what, name]) => h('p', { class: 'news' }, h('span', {}, what), h('b', {}, name))));
+      const list = h('ul', { class: 'news' });
+      if (rank(before).name !== r.name) list.append(news('New rank', r.name));
+      if (goalBefore < settings.goal && today >= settings.goal) list.append(news('Daily goal', `${settings.goal} XP`));
+      badges.forEach((b) => list.append(news('New badge', b.name)));
+      return list;
     },
   };
 }

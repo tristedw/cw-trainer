@@ -98,7 +98,7 @@ const challenge = (groups: number, title: string): Lesson => ({
   chars: [],
   steps: [{ kind: 'challenge', pool: GROUPS.slice(0, groups).flatMap(([, c]) => c) }],
 });
-for (const [groups, title] of [[10, 'Challenge: letters and numbers'], [8, 'Challenge: the alphabet'], [6, 'Challenge: nineteen letters'], [3, 'Challenge: first ten']] as const) {
+for (const [groups, title] of [[10, 'Challenge: Letters and numbers'], [8, 'Challenge: The alphabet'], [6, 'Challenge: Nineteen letters'], [3, 'Challenge: First ten']] as const) {
   // after the lesson that finishes the group, and after the key for the first one
   beginner.splice(beginner.findIndex((l) => l.id === (groups === KEY_AFTER ? 'first-key' : `letters-${groups}`)) + 1, 0, challenge(groups, title));
 }
@@ -141,11 +141,3 @@ export const STAGES: [Stage, string][] = [
   ['Intermediate', 'Words, callsigns and whole contacts, up to 18 wpm.'],
   ['Advanced', 'Exchanges, fast callsigns and pileups, up to 28 wpm.'],
 ];
-
-export const stepName = (s: Step): string =>
-  s.kind === 'hear' && s.focus.length ? 'Mixed with the rest'
-  : s.kind === 'send' && s.pool.length < 5 ? `Send ${s.pool.join(' ')}`
-  : ({
-    meet: 'Meet them', hear: 'Name what you hear', send: 'Send it', copy: 'Copy it down', sendText: 'Send it in full',
-    challenge: 'Three strikes', qso: 'Copy a contact', climb: 'Climb', contest: 'Run the frequency',
-  })[s.kind];
