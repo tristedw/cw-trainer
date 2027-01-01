@@ -28,7 +28,7 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Contest.** Call CQ and work whoever answers. One big button always says what it's about to send, and the first two contacts are captioned. Set the speed, number of callers, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
 
-**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. How long you hold them doesn't matter, and a letter is done on its last dit or dah.
+**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. Nothing is graded on timing, and a letter is done on its last dit or dah.
 
 **Settings.** Volume for the band and your own sidetone, pitch, letter and overall speed, light, dark and high contrast colours, text size, extra answer time, and a lamp or vibration that follows the tone.
 

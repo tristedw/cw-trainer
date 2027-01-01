@@ -1,7 +1,10 @@
-import { settings } from '../app';
+import { saveSettings, settings } from '../app';
 import { Sidetone } from '../audio/sidetone';
 import { readCode, standing } from '../core/key';
-import { h } from './dom';
+import { LIMITS } from '../settings';
+import { h, slider } from './dom';
+
+type Mark = '.' | '-';
 
 export interface Keyed {
   text: string;
@@ -29,7 +32,10 @@ const WORD = 1700;
 /** After a slip the rest of that letter is usually on its way already. */
 const SETTLE = 350;
 
-/** A dit key and a dah key. One press is one dit or dah, however long it is held. */
+/** Anyone can hold a key this long without meaning to. */
+const TAP = 170;
+
+/** A dit key and a dah key. A tap is one, holding keeps them coming. */
 export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
   const tone = new Sidetone(settings.pitch, settings.keyVolume / 100);
   let code = '';
@@ -46,17 +52,19 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
     if (onSpace) space = window.setTimeout(onSpace, WORD - REST);
   }
 
-  function press(mark: '.' | '-') {
+  /** Sends one. False means the letter is over, so a key still held has to let go. */
+  function send(mark: Mark): boolean {
     const quiet = performance.now() - pressedAt;
     pressedAt = performance.now();
-    if (slipped && quiet < SETTLE) return;
+    if (slipped && quiet < SETTLE) return false;
     slipped = false;
     onDown?.();
     const options = wanted?.();
-    if (options && !options.length) return;
+    if (options && !options.length) return false;
     clearTimeout(timer);
     clearTimeout(space);
-    const left = tone.add((mark === '.' ? 1.2 : 3.6) / settings.sendWpm);
+    left = tone.add(mark === '.' ? 1 : 3, settings.sendWpm);
+    last = mark;
     code += mark;
     live?.(code);
     const now = options ? standing(code, options) : 'maybe';
@@ -64,25 +72,49 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
     else if (now !== 'more') {
       slipped = now === 'wrong';
       finish();
+      return false;
     }
+    return true;
   }
 
+  // Held keys repeat like an electronic keyer, and both together take turns.
+  const held = new Set<Mark>();
+  let repeat = 0;
+  let last: Mark = '.';
+  let left = 0;
+  const again = (first = false) => {
+    clearTimeout(repeat);
+    const wait = left * 1000 + 1200 / settings.sendWpm;
+    repeat = window.setTimeout(() => {
+      if (!held.size) return;
+      if (send(held.size === 2 ? (last === '.' ? '-' : '.') : [...held][0])) again();
+    }, first ? Math.max(wait, TAP) : wait);
+  };
+  const press = (mark: Mark) => {
+    held.add(mark);
+    if (send(mark)) again(true);
+    else clearTimeout(repeat);
+  };
+  const release = (mark: Mark) => {
+    held.delete(mark);
+    if (!held.size) clearTimeout(repeat);
+  };
+
   const pads = SIDES.map(({ side, mark, arrow, codes, cap }) => {
-    const pad = h('button', { type: 'button', class: 'key', 'aria-label': `${side}, or the ${arrow === 'ArrowLeft' ? 'left' : 'right'} arrow key` }, h('i', { class: side }), h('kbd', {}, cap));
-    const flash = () => {
-      pad.classList.add('down');
-      setTimeout(() => pad.classList.remove('down'), 110);
-      press(mark);
-    };
+    const pad = h('button', { type: 'button', class: 'key', 'aria-label': `${side}, or the ${arrow === 'ArrowLeft' ? 'left' : 'right'} arrow key. Hold to repeat.` }, h('i', { class: side }), h('kbd', {}, cap));
+    const down = () => (pad.classList.add('down'), press(mark));
+    const up = () => (pad.classList.remove('down'), release(mark));
     pad.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      flash();
+      pad.setPointerCapture(e.pointerId);
+      down();
     });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) pad.addEventListener(end, up);
     // enter on the focused button, or a screen reader
-    pad.addEventListener('click', (e) => e.detail === 0 && flash());
+    pad.addEventListener('click', (e) => e.detail === 0 && send(mark));
     pad.addEventListener('contextmenu', (e) => e.preventDefault());
-    return { pad, arrow, codes: codes as readonly string[], flash };
+    return { pad, arrow, codes: codes as readonly string[], down, up };
   });
 
   const onKey = (e: KeyboardEvent) => {
@@ -93,20 +125,31 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
     // sliders and radio buttons need the arrows, text boxes need everything else
     if (at instanceof HTMLInputElement && (at.type === 'text' ? side.arrow !== e.code : at.type !== 'checkbox')) return;
     e.preventDefault();
-    if (!e.repeat) side.flash();
+    if (!e.repeat) side.down();
   };
+  const onUp = (e: KeyboardEvent) => pads.find((p) => p.arrow === e.code || p.codes.includes(e.code))?.up();
+  const letGo = () => pads.forEach((p) => p.up());
   window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onUp);
+  window.addEventListener('blur', letGo);
+
+  const speed = slider('Keyer speed', settings.sendWpm, LIMITS.sendWpm, 'wpm', (v) => ((settings.sendWpm = v), saveSettings()));
+  // give the arrows back to the keys once the slider is let go
+  speed.addEventListener('pointerup', () => (document.activeElement as HTMLElement | null)?.blur());
 
   return {
-    el: h('div', { class: 'keys' }, ...pads.map((p) => p.pad)),
+    el: h('div', { class: 'sending' }, h('div', { class: 'keys' }, ...pads.map((p) => p.pad)), speed),
     clear() {
       clearTimeout(timer);
       code = '';
     },
     close() {
+      letGo();
       clearTimeout(timer);
       clearTimeout(space);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', letGo);
       tone.close();
     },
   };

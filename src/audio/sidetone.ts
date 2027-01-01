@@ -8,9 +8,11 @@ export class Sidetone {
 
   constructor(private pitch: number, private volume: number) {}
 
-  /** One dit or dah. Presses that come faster than the tone line up behind it.
+  /** One dit or dah, 1 or 3 dits long. Presses that come faster than the tone line up behind it.
    * Gives back how many seconds of tone are still to come. */
-  add(seconds: number): number {
+  add(dits: number, wpm: number): number {
+    const dit = 1.2 / wpm;
+    const seconds = dits * dit;
     const ctx = audio();
     void ctx.resume();
     if (!this.out) {
@@ -18,7 +20,7 @@ export class Sidetone {
       this.out.connect(speaker());
     }
     const t = Math.max(ctx.currentTime, this.free);
-    this.free = t + seconds + 1.2 / 25;
+    this.free = t + seconds + dit;
     const gain = new GainNode(ctx, { gain: 0 });
     const tone = new OscillatorNode(ctx, { frequency: this.pitch });
     tone.connect(gain).connect(this.out);

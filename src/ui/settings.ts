@@ -80,7 +80,7 @@ export function settingsPage(): View {
       h('section', { class: 'stage' }, h('h2', {}, icon('sound'), 'Sound'), speeds,
         h('div', { class: 'ticks' }, tick('fx', 'Game sounds', () => fx('right')), tick('lamp', 'Flash a light', demo), tick('buzz', 'Vibrate (Android)', demo))),
       h('section', { class: 'stage' }, h('h2', {}, icon('key'), 'Sending'),
-        h('div', { class: 'dials' }, slider('Dit and dah speed', settings.sendWpm, LIMITS.sendWpm, 'wpm', (v) => ((settings.sendWpm = v), saveSettings()), 1, showPad), slider('Key volume', settings.keyVolume, LIMITS.keyVolume, '%', (v) => ((settings.keyVolume = v), saveSettings()), 5, showPad)),
+        h('div', { class: 'dials' }, slider('Key volume', settings.keyVolume, LIMITS.keyVolume, '%', (v) => ((settings.keyVolume = v), saveSettings()), 5, showPad)),
         h('div', { class: 'tryit' }, screen.el, holder)),
       h('section', { class: 'stage' }, h('h2', {}, icon('settings'), 'Look and pace'),
         choices<Theme>('Colours', 'looks', [['auto', 'Auto', swatch('auto')], ['light', 'Light', swatch('light')], ['dark', 'Dark', swatch('dark')], ['contrast', 'High contrast', swatch('contrast')]], settings.theme, (v) => ((settings.theme = v), saved())),

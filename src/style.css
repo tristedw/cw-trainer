@@ -177,7 +177,12 @@ nav a[aria-current] { background: var(--ink); color: var(--body); }
 .key .dah { width: 72px; }
 .key.down, .key.down:active { transform: translateY(6px); box-shadow: 0 2px 0 var(--go-edge); background: var(--lcd); color: var(--lcd-ink); }
 
-.entry + .keys .key { min-height: 96px; gap: 14px; }
+.entry + .sending .key { min-height: 96px; gap: 14px; }
+
+.sending { display: grid; gap: 16px; }
+.sending .key { min-height: clamp(130px, 25vh, 220px); }
+.sending .dial { width: min(100%, 420px); margin: auto; }
+.entry + .sending { gap: 10px; }
 
 /* how it went */
 .ending { display: grid; justify-items: center; gap: 2px; font-size: min(1em, 20cqh); text-align: center; }
@@ -307,7 +312,7 @@ h2 small { font-weight: 500; }
 .by-hand .next { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
 .help { font-size: 5rem; line-height: 1; }
 .help:empty { display: none; }
-.run:has(.entry + .keys) > .lcd { flex-basis: 190px; }
+.run:has(.entry + .sending) > .lcd { flex-basis: 190px; }
 .guesses { display: grid; justify-items: center; gap: 6px; }
 .guesses li { display: flex; align-items: center; gap: 12px; }
 .guesses small { min-width: 4.2em; font-weight: 500; }
@@ -443,6 +448,7 @@ footer { font-size: 0.875rem; }
   .days { grid-template-columns: repeat(14, 1fr); }
   .tryit .lcd, .tryit .key { height: 130px; min-height: 130px; }
   .tryit .key { padding: 0; }
+  .tryit { grid-template-columns: 1fr; }
   .levels { grid-template-columns: 1fr 1fr; }
   .styles, .looks { grid-template-columns: 1fr 1fr; }
   .badges { grid-template-columns: 1fr; }
