@@ -420,3 +420,84 @@ export const catchIt = (custom?: Catching, change?: () => void) => cabinet({
   },
 });
 
+export interface Odd { chars: string[]; choices: number; letters: number; start: number; step: number; lives: number }
+/** They all sound the same but one. */
+export const oddOne = (custom?: Odd, change?: () => void) => cabinet({
+  id: 'odd', title: 'Odd one out', change,
+  start(f, score, end) {
+    const pool = custom?.chars ?? mine();
+    const full = custom?.lives ?? 3;
+    // two can't have an odd one
+    const count = Math.max(3, custom?.choices ?? 4);
+    const missed: string[] = [];
+    let wpm = custom?.start ?? settings.charWpm;
+    let left = full;
+    let right = 0;
+    let list: string[][] = [];
+    let odd = 0;
+    let open = false;
+    let over = false;
+    let turn = 0;
+    const grid = h('div', { class: 'tiles odd' });
+    const read = (t: string[]) => t.map(label).join('');
+    f.body.append(grid, h('div', { class: 'row center' }, button('Again', () => open && void play(), '', 'again')));
+
+    async function play() {
+      const mine = ++turn;
+      for (let i = 0; i < count; i++) {
+        [...grid.children].forEach((t, n) => t.classList.toggle('open', n === i));
+        // prosigns stay in one piece
+        await f.lcd.play(compose(list[i].join(''), at(wpm)));
+        await wait(300);
+        if (over || mine !== turn) return;
+      }
+      [...grid.children].forEach((t) => t.classList.remove('open'));
+    }
+    function next() {
+      // a letter longer every five, unless the length was picked
+      const length = custom?.letters ?? Math.min(4, 1 + Math.floor(right / 5));
+      const same = Array.from({ length }, () => choose([], pool));
+      const other = [...same];
+      const spot = Math.floor(Math.random() * length);
+      const near = lookalike(same[spot], Math.random);
+      other[spot] = near !== same[spot] && pool.includes(near) ? near : pick(Math.random, pool.filter((c) => c !== same[spot]));
+      odd = Math.floor(Math.random() * count);
+      list = Array.from({ length: count }, (_, i) => (i === odd ? other : same));
+      grid.replaceChildren(...list.map((_, i) => h('button', { type: 'button', class: 'tile', 'aria-label': `Sound ${i + 1}`, onclick: () => void choosing(i) }, String(i + 1))));
+      f.lcd.ask();
+      f.lcd.corner.replaceChildren(...lives(left, full), h('b', {}, `${wpm} wpm`));
+      open = true;
+      void play();
+    }
+    async function choosing(i: number) {
+      if (!open || over || i >= count) return;
+      open = false;
+      turn++;
+      practiced();
+      const good = i === odd;
+      score.add(good);
+      hush();
+      [...grid.children].forEach((t, n) => {
+        t.className = `tile${n === odd ? ' right' : n === i ? ' wrong' : ''}`;
+        t.replaceChildren(read(list[n]));
+      });
+      if (good) {
+        right++;
+        wpm = Math.min(60, wpm + (custom?.step ?? 1));
+      } else {
+        left--;
+        missed.push(list[odd].join(''));
+        wpm = Math.max(5, wpm - 2);
+      }
+      f.lcd.show(read(list[odd]), { tone: good ? 'good' : 'bad' });
+      f.tell(good ? `${read(list[odd])}. Right.` : `It was number ${odd + 1}, ${read(list[odd])}.`, true);
+      await wait(good ? 900 : 1900);
+      if (over) return;
+      if (left <= 0) return end(right, missed);
+      next();
+    }
+    const off = onKeys((k) => (/^[1-9]$/.test(k) ? (void choosing(Number(k) - 1), true) : k === 'Enter' ? (open && void play(), true) : false));
+    next();
+    return () => ((over = true), off(), hush());
+  },
+});

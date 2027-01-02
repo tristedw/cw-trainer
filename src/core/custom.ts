@@ -57,31 +57,32 @@ const SEND: Field<SendSetup>[] = [
 ];
 
 export interface GameSetup {
-  game: 'fall' | 'fall-key' | 'sprint' | 'climb' | 'word' | 'pairs' | 'echo' | 'pick' | 'square' | 'catch'; chars: string[]; climbs: 'calls' | 'words' | 'exchanges' | 'groups';
+  game: 'fall' | 'fall-key' | 'sprint' | 'climb' | 'word' | 'pairs' | 'echo' | 'pick' | 'square' | 'catch' | 'odd'; chars: string[]; climbs: 'calls' | 'words' | 'exchanges' | 'groups';
   charWpm: number; lives: number; fall: number; every: number; faster: number; seconds: number; penalty: number; start: number; step: number; count: number; length: number;
-  pairs: number; misses: number; written: boolean; first: number; sendBack: boolean; fresh: boolean; choices: number; size: number; rest: number;
+  pairs: number; misses: number; written: boolean; first: number; sendBack: boolean; fresh: boolean; choices: number; letters: number; size: number; rest: number;
 }
 const plays = (...games: GameSetup['game'][]) => (c: GameSetup) => games.includes(c.game);
 const falls = (c: GameSetup) => c.game === 'fall' || c.game === 'fall-key';
 const GAME: Field<GameSetup>[] = [
-  { key: 'game', name: 'Game', type: 'choice', is: 'fall', options: [['fall', 'Falling letters', 'E T A'], ['fall-key', 'Knock them out', 'N _ .'], ['sprint', 'Sprint', '60'], ['climb', 'Speed climb', '20 25 30'], ['word', 'Guess the word', 'RADIO'], ['pairs', 'Pairs', 'K K'], ['echo', 'Repeat it', 'E ET ETA'], ['pick', 'Pick the call', 'W1AW ?'], ['square', 'Find the square', 'B4'], ['catch', 'Catch the letter', 'K !']] },
+  { key: 'game', name: 'Game', type: 'choice', is: 'fall', options: [['fall', 'Falling letters', 'E T A'], ['fall-key', 'Knock them out', 'N _ .'], ['sprint', 'Sprint', '60'], ['climb', 'Speed climb', '20 25 30'], ['word', 'Guess the word', 'RADIO'], ['pairs', 'Pairs', 'K K'], ['echo', 'Repeat it', 'E ET ETA'], ['pick', 'Pick the call', 'W1AW ?'], ['square', 'Find the square', 'B4'], ['catch', 'Catch the letter', 'K !'], ['odd', 'Odd one out', 'K K R K']] },
   { key: 'climbs', name: 'What you hear', type: 'choice', is: 'calls', when: plays('climb', 'pick'), options: [['calls', 'Callsigns', 'W1AW'], ['words', 'Words', 'THE'], ['exchanges', 'Exchanges', '5NN 042'], ['groups', 'Groups', 'XKRTL']] },
-  { key: 'chars', name: 'Letters', type: 'chars', when: (c) => falls(c) || plays('sprint', 'pairs', 'echo', 'square', 'catch')(c) || (plays('climb', 'pick')(c) && c.climbs === 'groups') },
+  { key: 'chars', name: 'Letters', type: 'chars', when: (c) => falls(c) || plays('sprint', 'pairs', 'echo', 'square', 'catch', 'odd')(c) || (plays('climb', 'pick')(c) && c.climbs === 'groups') },
   { key: 'charWpm', name: 'Letter speed', type: 'number', min: 10, max: 60, unit: 'wpm', is: 25, when: plays('fall', 'sprint', 'word', 'pairs', 'echo', 'square', 'catch') },
   { key: 'pairs', name: 'Pairs on the board', type: 'number', min: 2, max: 12, unit: '', is: 6, when: plays('pairs') },
   { key: 'misses', name: 'Wrong turns', type: 'number', min: 1, max: 40, unit: '', is: 12, when: plays('pairs') },
   { key: 'first', name: 'Start with', type: 'number', min: 1, max: 8, unit: 'in a row', is: 1, when: plays('echo') },
-  { key: 'choices', name: 'To pick from', type: 'number', min: 2, max: 8, unit: '', is: 4, when: plays('pick') },
+  { key: 'choices', name: 'To pick from', type: 'number', min: 2, max: 8, unit: '', is: 4, when: plays('pick', 'odd') },
+  { key: 'letters', name: 'Letters in each', type: 'number', min: 1, max: 5, unit: '', is: 1, when: plays('odd') },
   { key: 'size', name: 'Squares across', type: 'number', min: 2, max: 8, unit: '', is: 5, when: plays('square') },
   { key: 'rest', name: 'Time to press', type: 'number', min: 0.3, max: 4, step: 0.1, unit: 's', is: 1.2, when: plays('catch') },
-  { key: 'lives', name: 'Lives', type: 'number', min: 1, max: 9, unit: '', is: 3, when: (c) => falls(c) || plays('echo', 'pick', 'catch')(c) },
+  { key: 'lives', name: 'Lives', type: 'number', min: 1, max: 9, unit: '', is: 3, when: (c) => falls(c) || plays('echo', 'pick', 'catch', 'odd')(c) },
   { key: 'fall', name: 'Time to fall', type: 'number', min: 2, max: 20, step: 0.5, unit: 's', is: 9, when: falls },
   { key: 'every', name: 'New one every', type: 'number', min: 0.5, max: 10, step: 0.5, unit: 's', is: 3, when: falls },
   { key: 'faster', name: 'Speeds up by', type: 'number', min: 0, max: 10, unit: '% each', is: 2, when: (c) => falls(c) || c.game === 'catch' },
   { key: 'seconds', name: 'Length', type: 'number', min: 15, max: 600, step: 15, unit: 's', is: 60, when: plays('sprint', 'square') },
   { key: 'penalty', name: 'A miss costs', type: 'number', min: 0, max: 10, unit: 's', is: 2, when: plays('sprint', 'square') },
-  { key: 'start', name: 'Starting speed', type: 'number', min: 10, max: 50, unit: 'wpm', is: 20, when: plays('climb', 'word', 'pick') },
-  { key: 'step', name: 'Each one right', type: 'number', min: 1, max: 5, unit: 'wpm faster', is: 1, when: plays('climb', 'pick') },
+  { key: 'start', name: 'Starting speed', type: 'number', min: 10, max: 50, unit: 'wpm', is: 20, when: plays('climb', 'word', 'pick', 'odd') },
+  { key: 'step', name: 'Each one right', type: 'number', min: 1, max: 5, unit: 'wpm faster', is: 1, when: plays('climb', 'pick', 'odd') },
   { key: 'count', name: 'How many', type: 'number', min: 5, max: 100, unit: '', is: 25, when: (c) => c.game === 'climb' },
   { key: 'length', name: 'Word length', type: 'number', min: 3, max: 8, unit: 'letters', is: 5, when: plays('word') },
   { key: 'written', name: 'One of each pair is written', type: 'tick', is: false, when: plays('pairs') },

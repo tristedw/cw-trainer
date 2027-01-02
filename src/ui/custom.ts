@@ -11,7 +11,7 @@ import { button, go, h, iconButton, label, slider, type View } from './dom';
 import { climb, copy, hear, meet, qso, send, sendText } from './drills';
 import { falling, sprint, word } from './games';
 import { icon } from './icons';
-import { catchIt, echo, pairs, pickOut, square } from './minigames';
+import { catchIt, echo, oddOne, pairs, pickOut, square } from './minigames';
 
 const TITLES: Record<Kind, string> = { listen: 'Custom listening', send: 'Custom sending', game: 'Custom game', contest: 'Custom contest' };
 const random = Math.random;
@@ -107,6 +107,7 @@ function start(kind: Kind, setup: Setups[Kind], change: () => void, again: () =>
         case 'echo': return echo(c, change);
         case 'square': return square(c, change);
         case 'catch': return catchIt(c, change);
+        case 'odd': return oddOne(c, change);
         case 'pick': return pickOut({ ...c, make: source({ what: c.climbs, chars: c.climbs === 'groups' ? c.chars : ALL_CHARS, own: '', group: 5 }).make }, change);
         case 'climb': {
           const { make, chars } = source({ what: c.climbs, chars: c.climbs === 'groups' ? c.chars : ALL_CHARS, own: '', group: 5 });

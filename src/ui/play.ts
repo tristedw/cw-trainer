@@ -5,13 +5,13 @@ import { dayKey, seen, weight } from '../core/progress';
 import { LIMITS } from '../settings';
 import { modeSample, savedModes } from './custom';
 import { desk, frame } from './desk';
-import { button, go, h, label, slider, type View } from './dom';
+import { button, go, h, label, marks, slider, type View } from './dom';
 import { climb, copy, hear, qso, send, sendText } from './drills';
 import type { Drill } from './desk';
 import { falling, sprint, word } from './games';
 import { icon } from './icons';
 import { keypad } from './keypad';
-import { catchIt, echo, pairs, pickOut, square } from './minigames';
+import { catchIt, echo, oddOne, pairs, pickOut, square } from './minigames';
 
 const text = (kind: TextKind, count: number) => ({ text: kind, count });
 const met = () => {
@@ -60,6 +60,7 @@ const DEMOS: Record<string, () => HTMLElement> = {
   climb: () => h('div', { class: 'demo d-climb' }, ...[20, 24, 28, 32, 36].map((_, n) => i(`--d:${n}`))),
   pairs: () => h('div', { class: 'demo d-pairs' }, ...['', 'K', '', '', '', 'K'].map((c) => i('', c))),
   echo: () => h('div', { class: 'demo d-echo' }, ...['E', 'T', 'A', 'N'].map((c, n) => i(`--d:${n}`, c))),
+  odd: () => h('div', { class: 'demo d-odd' }, ...['-.-', '-.-', '.-.', '-.-'].map((c) => h('i', {}, marks(c)))),
   pick: () => h('div', { class: 'demo d-pick' }, ...['W1AW', 'W1UW', 'J1AW', 'W1AJ'].map((c) => i('', c))),
   square: () => h('div', { class: 'demo d-square' }, ...Array.from({ length: 15 }, () => i())),
   catch: () => h('div', { class: 'demo d-catch' }, ...['R', 'D', 'K', 'N'].map((c, n) => i(`--d:${n}`, c))),
@@ -77,6 +78,7 @@ const GAMES: [id: string, name: string, href: string, best: () => string][] = [
   ['pick', 'Pick the call', '#/arcade/pick', () => best('pick')],
   ['square', 'Find the square', '#/arcade/square', () => best('square')],
   ['catch', 'Catch the letter', '#/arcade/catch', () => best('catch')],
+  ['odd', 'Odd one out', '#/arcade/odd', () => best('odd')],
   ['climb', 'Callsign climb', '#/practice/climb', () => (progress.topCall ? `${progress.topCall} wpm` : '')],
 ];
 
@@ -119,6 +121,7 @@ export function arcade(id: string): View {
     case 'pick': return pickOut();
     case 'square': return square();
     case 'catch': return catchIt();
+    case 'odd': return oddOne();
     default: return play();
   }
 }

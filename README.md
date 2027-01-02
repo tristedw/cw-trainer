@@ -24,7 +24,7 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Drills.** Weak letters, weak numbers, letter and number groups, words, callsigns, prefixes, names, shorthand and your own text. What you miss comes back more often.
 
-**Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it. Match pairs by ear, repeat a growing string, pick the right call out of four close ones, find the square, or hit the button when your letter goes by.
+**Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it. Match pairs by ear, repeat a growing string, pick the right call out of four close ones, find the square, spot the odd one out, or hit the button when your letter goes by.
 
 **Contest.** Call CQ and work whoever answers, or tune around and answer theirs. Watch one contact first if it's all new. A strip shows which part you're on. One big button always says what it's about to send, and the first two contacts are captioned. Trade numbers, zones, states, power, names or just calls. Get a call or number wrong and it shows yours next to theirs with the difference marked. Press enter on half a call and keep typing, the rest goes out as you type it. Set the speed, callers, signals, filter, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
 
