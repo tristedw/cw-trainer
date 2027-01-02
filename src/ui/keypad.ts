@@ -32,8 +32,8 @@ const WORD = 1700;
 /** After a slip the rest of that letter is usually on its way already. */
 const SETTLE = 350;
 
-/** Anyone can hold a key this long without meaning to. */
-const TAP = 240;
+/** Lines the next one up a touch early so a late timer never leaves a gap. */
+const AHEAD = 20;
 
 /** A dit key and a dah key. A tap is one, holding keeps them coming. */
 export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
@@ -82,17 +82,16 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
   let repeat = 0;
   let last: Mark = '.';
   let left = 0;
-  const again = (first = false) => {
+  const again = () => {
     clearTimeout(repeat);
-    const wait = left * 1000 + 1200 / settings.sendWpm;
     repeat = window.setTimeout(() => {
       if (!held.size) return;
       if (send(held.size === 2 ? (last === '.' ? '-' : '.') : [...held][0])) again();
-    }, first ? Math.max(wait, TAP) : wait);
+    }, left * 1000 + 1200 / settings.sendWpm - AHEAD);
   };
   const press = (mark: Mark) => {
     held.add(mark);
-    if (send(mark)) again(true);
+    if (send(mark)) again();
     else clearTimeout(repeat);
   };
   const release = (mark: Mark) => {
