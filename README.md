@@ -22,7 +22,7 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Progress.** Every letter has a meter to fill, and quick answers fill it faster. Stars for clean runs, challenges that start over after three misses, XP, ranks, a daily goal, a streak, badges and countries to collect.
 
-**Drills.** Weak letters, words, callsigns and your own text. What you miss comes back more often.
+**Drills.** Weak letters, weak numbers, words, callsigns and your own text. What you miss comes back more often.
 
 **Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it.
 
@@ -30,7 +30,7 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Your own.** Listening, sending, games and contests all have a custom page with every setting on it. Pick the letters, type your own words, set the speeds and lengths, then save it under a name.
 
-**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. Nothing is graded on timing, and a letter is done on its last dit or dah. The first two slips on a letter are free.
+**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. It sends exactly what you key and checks the letter after. Nothing is graded on timing, the first two slips on a letter are free, and in a word you can just send the letter again.
 
 **Settings.** Volume for the band and your own sidetone, pitch, letter and overall speed, light, dark and high contrast colours, text size, extra answer time, and a lamp or vibration that follows the tone.
 
@@ -54,7 +54,7 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 
 **Audio.** JavaScript timers drift by more than a fast dit can take, so none are used for keying. The whole message goes onto the Web Audio clock before the first dit and the browser's audio thread does the rest. Each edge is a 5 ms raised cosine, since switching a tone on instantly makes a click.
 
-**Reading your sending.** The app knows which letter it asked for, so it checks each dit and dah as it lands and never has to guess from a pause. Only free sending, where anything goes, uses a short rest to end a letter.
+**Reading your sending.** The key never waits for the right dit or dah, it sends what you press. Knowing which letter was asked for only helps to find where one ends, so letters can run together or drag without being misread. In a contest by hand, the other station answers what you really sent.
 
 **Contest.** The simulator has no audio or page code in it. It takes text and the time, and gives back who sends what and when. Random choices come from a seeded generator, so a whole run can be replayed in a test.
 

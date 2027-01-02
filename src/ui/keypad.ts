@@ -1,6 +1,6 @@
 import { saveSettings, settings } from '../app';
 import { Sidetone } from '../audio/sidetone';
-import { readCode, standing } from '../core/key';
+import { readCode, restAfter, splits } from '../core/key';
 import { LIMITS } from '../settings';
 import { h, slider } from './dom';
 
@@ -12,11 +12,13 @@ export interface Keyed {
 }
 
 interface Options {
-  /** A finished letter, or the first wrong dit or dah when it's known what should come. */
+  /** A finished letter, whatever it turned out to be. */
   onChar: (c: Keyed) => void;
   onSpace?: () => void;
-  /** The codes that would be right just now. None at all means the key is off for a moment. */
+  /** The codes that would be right just now, to tell where a letter ends. With none at all the key only makes sound. */
   wanted?: () => string[];
+  /** And the ones that could come straight after */
+  upcoming?: () => string[];
   /** Called on every press with what is down so far */
   live?: (code: string) => void;
   onDown?: () => void;
@@ -26,21 +28,16 @@ const SIDES = [
   { side: 'dit', mark: '.', arrow: 'ArrowLeft', codes: ['KeyZ', 'Period'], cap: '\u2190' },
   { side: 'dah', mark: '-', arrow: 'ArrowRight', codes: ['KeyX', 'Minus'], cap: '\u2192' },
 ] as const;
-/** Free sending has nothing to compare with, so a short rest ends the letter. */
-const REST = 650;
-const WORD = 1700;
-/** After a slip the rest of that letter is usually on its way already. */
-const SETTLE = 220;
-
+/** A rest this long after a letter is a space. */
+const WORD = 1050;
 /** Lines the next one up a touch early so a late timer never leaves a gap. */
 const AHEAD = 20;
 
 /** A dit key and a dah key. A tap is one, holding keeps them coming. */
-export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
+export function keypad({ onChar, onSpace, wanted, upcoming, live, onDown }: Options) {
   const tone = new Sidetone(settings.pitch, settings.keyVolume / 100);
   let code = '';
-  let slipped = false;
-  let pressedAt = 0;
+  let endsAt = 0;
   let timer = 0;
   let space = 0;
 
@@ -49,32 +46,29 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
     const c = { code, text: readCode(code) };
     code = '';
     onChar(c);
-    if (onSpace) space = window.setTimeout(onSpace, WORD - REST);
+    if (onSpace) space = window.setTimeout(onSpace, WORD);
   }
 
-  /** Sends one. False means the letter is over, so a key still held has to let go. */
-  function send(mark: Mark): boolean {
-    const quiet = performance.now() - pressedAt;
-    pressedAt = performance.now();
-    if (slipped && quiet < SETTLE) return false;
-    slipped = false;
+  /** Sends one, no matter what. Whether it was right is somebody else's job. */
+  function send(mark: Mark, fresh = true) {
+    const dit = 1200 / settings.sendWpm;
+    const quiet = (performance.now() - endsAt) / dit;
     onDown?.();
-    const options = wanted?.();
-    if (options && !options.length) return false;
     clearTimeout(timer);
     clearTimeout(space);
+    let options = wanted?.();
+    if (fresh && code && options && splits(code, mark, options, upcoming?.() ?? [], quiet)) {
+      finish();
+      clearTimeout(space);
+      options = wanted?.();
+    }
     left = tone.add(mark === '.' ? 1 : 3, settings.sendWpm);
+    endsAt = performance.now() + left * 1000;
     last = mark;
+    if (options && !options.length) return void (code = '');
     code += mark;
     live?.(code);
-    const now = options ? standing(code, options) : 'maybe';
-    if (now === 'maybe') timer = window.setTimeout(finish, left * 1000 + REST);
-    else if (now !== 'more') {
-      slipped = now === 'wrong';
-      finish();
-      return false;
-    }
-    return true;
+    timer = window.setTimeout(finish, left * 1000 + restAfter(code, options, dit));
   }
 
   // Held keys repeat like an electronic keyer, and both together take turns.
@@ -82,24 +76,18 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
   let repeat = 0;
   let last: Mark = '.';
   let left = 0;
-  /** The letter is over. A finger still on its way up must not leak into the next one. */
-  const drop = () => (clearTimeout(repeat), held.clear());
   const again = () => {
     clearTimeout(repeat);
     repeat = window.setTimeout(() => {
-      const turn: Mark = last === '.' ? '-' : '.';
-      const options = wanted?.();
-      // holding on a bit long is never a mistake: a repeat only goes out if it fits the letter
-      const next = [turn, last].find((m) => held.has(m) && (!options || standing(code + m, options) !== 'wrong'));
-      if (!next) return;
-      if (send(next)) again();
-      else drop();
+      if (!held.size) return;
+      send(held.size === 2 ? (last === '.' ? '-' : '.') : [...held][0], false);
+      again();
     }, left * 1000 + 1200 / settings.sendWpm - AHEAD);
   };
   const press = (mark: Mark) => {
     held.add(mark);
-    if (send(mark)) again();
-    else drop();
+    send(mark);
+    again();
   };
   const release = (mark: Mark) => {
     held.delete(mark);

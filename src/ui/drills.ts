@@ -2,6 +2,7 @@ import { compose, hush, practiced, progress, saveProgress, settings } from '../a
 import { makeQso, makeText, SHORTHAND, uncut, wordsFrom } from '../core/content';
 import { ALL_CHARS, type Step } from '../core/course';
 import { fill, headStart } from '../core/game';
+import { Copybook } from '../core/key';
 import { encode } from '../core/morse';
 import { recordHeard, recordSent, strength, weight } from '../core/progress';
 import { pickWeighted } from '../core/random';
@@ -286,9 +287,10 @@ export const send = (pool: string[], focus: string[], count: number, codes: Code
   let char = '';
   let tries = 0;
   let busy = false;
+  let reminder = 0;
   const missed: string[] = [];
   const choose = chooser(pool, focus, 'sent');
-  const pad = keypad({ onChar: (c) => void check(c), wanted: () => (busy ? [] : [codeOf(char)]), live: desk.lcd.keyed, onDown: hush });
+  const pad = keypad({ onChar: (c) => void check(c), wanted: () => (busy ? [] : [codeOf(char)]), live: desk.lcd.keyed, onDown: () => (clearTimeout(reminder), hush(), !busy && desk.lcd.tone('')) });
   desk.body.append(pad.el, h('div', { class: 'row center' },
     button('Show me', () => show(true), '', 'ear')));
 
@@ -331,18 +333,17 @@ export const send = (pool: string[], focus: string[], count: number, codes: Code
       await breathe(desk);
       return next();
     }
-    busy = true;
-    desk.lcd.tone('bad');
-    desk.tell(`Not quite. Try ${label(char)} again.`, true);
-    await pause(700);
-    if (!alive) return;
-    busy = false;
-    show(true);
+    // theirs stays up under the real one, and the key is live right away
+    desk.lcd.show(char, { tone: 'bad' });
+    desk.lcd.keyed(c.code);
+    desk.tell(`That was ${c.text === '*' ? 'not a letter' : label(c.text)}. Try ${label(char)} again.`, true);
+    reminder = window.setTimeout(() => show(true), 900);
   }
 
   next();
   return () => {
     alive = false;
+    clearTimeout(reminder);
     pad.close();
     hush();
   };
@@ -481,15 +482,12 @@ export const sendText = (step: TextStep, custom: Texts = {}): Drill => (desk) =>
   let asked = 0;
   let right = 0;
   let text = '';
-  let wanted: string[] = [];
+  let book = new Copybook([]);
   let letters: string[] = [];
-  let at = 0;
-  let slips = 0;
-  let tries = 0;
   let busy = false;
   const missed: string[] = [];
   const choose = texts(step, custom.make);
-  const pad = keypad({ onChar: (c) => void check(c), wanted: () => (busy ? [] : [wanted[at]]), live: desk.lcd.keyed, onDown: hush });
+  const pad = keypad({ onChar: (c) => void check(c), wanted: () => (busy || book.done ? [] : [book.wanted[book.at]]), upcoming: () => book.wanted.slice(book.at + 1, book.at + 2), live: desk.lcd.keyed, onDown: hush });
   desk.body.append(pad.el, h('div', { class: 'row center' },
     button('Show me', () => {
       restart(true);
@@ -499,11 +497,9 @@ export const sendText = (step: TextStep, custom: Texts = {}): Drill => (desk) =>
 
   const showing = custom.codes ? custom.codes !== 'never' : !!step.known;
   function restart(codes = showing) {
-    at = slips = 0;
-    tries = 0;
     busy = false;
     const symbols = encode(text).words.flat();
-    wanted = symbols.map((s) => s.code);
+    book = new Copybook(symbols.map((s) => s.code));
     letters = symbols.map((s) => s.text);
     pad.clear();
     desk.lcd.show(text, { codes });
@@ -522,33 +518,25 @@ export const sendText = (step: TextStep, custom: Texts = {}): Drill => (desk) =>
   async function check(c: Keyed) {
     if (busy) return;
     practiced();
-    const good = c.code === wanted[at];
-    const letter = letters[at];
-    desk.lcd.mark(at, good ? 'sent' : 'slip');
-    if (!good) tries++;
-    if (good ? tries < SLIPS : tries === SLIPS) {
-      recordSent(progress, letter === '=' ? '<BT>' : letter, good);
-      saveProgress();
-      if (!good) slips++;
+    const { index, good } = book.take(c.code);
+    desk.lcd.mark(index, good ? 'sent' : 'slip');
+    desk.lcd.mark(book.at, 'next');
+    if (good) desk.lcd.keyed('');
+    else {
+      desk.lcd.reveal(index);
+      desk.tell(`That was ${c.text === '*' ? 'not a letter' : label(c.text)}, not ${letters[index]}.`, true);
     }
-    if (!good) {
-      // the same letter again, with the code under it this time
-      desk.lcd.reveal(at);
-      desk.lcd.keyed('');
-      return desk.tell(`Not quite. Try ${letter} again.`, true);
-    }
-    tries = 0;
-    desk.lcd.keyed('');
-    desk.lcd.mark(++at, 'next');
-    if (at < wanted.length) return;
+    if (!book.done) return;
     busy = true;
+    letters.forEach((letter, i) => recordSent(progress, letter === '=' ? '<BT>' : letter, book.right(i)));
+    saveProgress();
     // a letter in four can go wrong and it still reads fine
-    const pass = slips <= Math.ceil(wanted.length / 4);
+    const pass = book.wrong <= Math.ceil(letters.length / 4);
     desk.score.add(pass);
     if (pass) right++;
     else missed.push(text);
-    desk.lcd.tone('good');
-    desk.tell(pass ? 'Good copy.' : `${slips} off.`, true);
+    desk.lcd.tone(pass ? 'good' : 'bad');
+    desk.tell(pass ? 'Good copy.' : `${book.wrong} off.`, true);
     await pause(900);
     await breathe(desk);
     if (busy) next();

@@ -6,12 +6,13 @@ import { Player } from '../audio/player';
 import { Contest, Hunt, type ContestSetup, type Game, type LogEntry, type Style, type Transmission } from '../core/contest';
 import { countryOf, uncut } from '../core/content';
 import { contestSetup, readSetup, TRADES, type ContestChoice } from '../core/custom';
+import { Copybook, readCode } from '../core/key';
 import { encode } from '../core/morse';
 import { CALL } from '../settings';
 import { bigPlay, ending, frame, touched, type Ending } from './desk';
 import { button, go, h, iconButton, marks, type View } from './dom';
 import { icon } from './icons';
-import { keypad } from './keypad';
+import { keypad, type Keyed } from './keypad';
 import { news, scorer } from './score';
 
 export interface ContestEnd { qsos: number; score: number; log: LogEntry[] }
@@ -183,38 +184,58 @@ export function contestRun({ setup, exit, steps, at, goal, captions: written = '
       paint();
       const el = line('me', text);
       el.classList.add('live');
-      await new Promise<void>((end) => pad ? byHand(el, text, end) : void voice.play(compose(text, { charWpm: sim.wpm, overallWpm: sim.wpm }), settings.pitch, end));
+      const said = await new Promise<string>((end) => pad ? byHand(el, text, end) : void voice.play(compose(text, { charWpm: sim.wpm, overallWpm: sim.wpm }), settings.pitch, () => end(text)));
       if (over) return;
       el.classList.remove('live');
       sending = false;
       band.mute(false);
-      sim.sent(text, now());
+      // they only know what they heard
+      if (said !== text && called && !said.includes(called)) called = sentLast = '';
+      sim.sent(said, now());
       paint();
     }
-    // by hand, the message waits on the display and each letter lights up once it's sent
-    let codes: string[] = [];
-    let letterDone: (good: boolean) => void = () => {};
-    function byHand(el: HTMLElement, text: string, end: () => void) {
+    // By hand, the message on the display is only a suggestion. A few slips don't matter,
+    // but send something else and that is what goes out.
+    let book: Copybook | undefined;
+    let keyedOne: (c: Keyed) => void = () => {};
+    let keyedSpace = () => {};
+    let quiet = 0;
+    function byHand(el: HTMLElement, text: string, end: (sent: string) => void) {
       const words = encode(text).words;
       const letters = words.flat();
       const spots = letters.map((s) => h('span', {}, s.text));
       const help = h('span', { class: 'help' });
-      let at = 0;
+      const sent = (book = new Copybook(letters.map((s) => s.code)));
+      let raw = '';
       let n = 0;
       el.classList.add('by-hand');
       el.replaceChildren(h('span', {}, ...words.flatMap((w, i) => [i ? ' ' : '', ...w.map(() => spots[n++])])), help);
-      const move = () => {
-        codes = at < letters.length ? [letters[at].code] : [];
-        spots.forEach((s, i) => (s.className = i < at ? 'sent' : i === at ? 'next' : ''));
+      const paintSpots = () => spots.forEach((s, i) => (s.className = i < sent.at ? (sent.right(i) ? 'sent' : 'slip') : i === sent.at ? 'next' : ''));
+      const over = (said: string) => {
+        clearTimeout(quiet);
+        book = undefined;
+        if (said !== text) el.replaceChildren(said);
+        end(said);
       };
-      letterDone = (good) => {
-        help.replaceChildren(good ? '' : marks(letters[at].code));
-        if (!good) return;
-        at++;
-        move();
-        if (!codes.length) end();
+      const lost = () => sent.wrong > Math.floor(letters.length / 4);
+      keyedOne = (c) => {
+        const { index, good } = sent.take(c.code);
+        raw += c.text.replace(/[<>]/g, '');
+        help.replaceChildren(good ? '' : marks(letters[index].code));
+        paintSpots();
+        clearTimeout(quiet);
+        if (!sent.done) return void (quiet = window.setTimeout(() => over(raw.trim()), 8000));
+        let k = 0;
+        over(lost() ? words.map((w) => w.map(() => readCode(sent.got[k++])).join('')).join(' ') : text);
       };
-      move();
+      keyedSpace = () => {
+        if (!book) return;
+        raw += ' ';
+        // mostly something else, and it reads as something: that was on purpose
+        const said = raw.trim();
+        if (sent.wrong * 2 > sent.at && !said.includes('*') && (said.length > 1 || said === '?')) over(said);
+      };
+      paintSpots();
     }
     function cutOff() {
       if (!sending || pad) return;
@@ -284,8 +305,10 @@ export function contestRun({ setup, exit, steps, at, goal, captions: written = '
 
     const pad = byKey && !showing ? keypad({
       onDown: () => !sending && step().go(),
-      wanted: () => (sending ? codes : []),
-      onChar: (c) => letterDone(codes.includes(c.code)),
+      wanted: () => (book ? [book.wanted[book.at]] : []),
+      upcoming: () => book?.wanted.slice(book.at + 1, book.at + 2) ?? [],
+      onChar: (c) => keyedOne(c),
+      onSpace: () => keyedSpace(),
     }) : undefined;
 
     const cc = iconButton('captions', 'Show what they send', () => {
@@ -339,6 +362,7 @@ export function contestRun({ setup, exit, steps, at, goal, captions: written = '
       over = true;
       clearInterval(ticker);
       timers.forEach((id) => clearTimeout(id));
+      clearTimeout(quiet);
       window.removeEventListener('keydown', onKey);
       pad?.close();
       voice.stop();

@@ -184,7 +184,8 @@ export const falling = (byKey: boolean, custom?: Falling, change?: () => void) =
       requestAnimationFrame(tick);
     };
 
-    const pad = byKey ? keypad({ onChar: (c) => hit(c.text), wanted: () => blocks.map((b) => encode(b.char).words[0][0].code) }) : undefined;
+    const falling = () => blocks.map((b) => encode(b.char).words[0][0].code);
+    const pad = byKey ? keypad({ onChar: (c) => hit(c.text), wanted: falling, upcoming: falling }) : undefined;
     const keys = byKey ? undefined : board(letters ?? [...mine()].sort(), { onPress: hit });
     f.body.append(pad?.el ?? keys!.el);
     requestAnimationFrame(tick);

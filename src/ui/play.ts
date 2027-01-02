@@ -1,6 +1,6 @@
 import { compose, hush, progress, settings, saveSettings } from '../app';
 import type { TextKind } from '../core/content';
-import { LESSONS } from '../core/course';
+import { ALL_CHARS, LESSONS } from '../core/course';
 import { dayKey, seen, weight } from '../core/progress';
 import { LIMITS } from '../settings';
 import { modeSample, savedModes } from './custom';
@@ -18,16 +18,18 @@ const met = () => {
   return s.length >= 4 ? s : LESSONS[0].chars;
 };
 
+/** What they have met of one kind, shakiest first. All of that kind if it hasn't come up yet. */
+function weakest(kind: RegExp): string[] {
+  const known = met().filter((c) => kind.test(c));
+  return (known.length > 1 ? known : ALL_CHARS.filter((c) => kind.test(c))).slice().sort((a, b) => weight(progress, b) - weight(progress, a));
+}
+const shaky = (order: string[]) => hear({ pool: order.slice(0, 10), focus: order.slice(0, 5), mode: 'count', count: 30 });
+
 interface Drilling { name: string; sample: string; drill: () => Drill; byKey?: boolean }
 const DRILLS: Record<string, Drilling> = {
-  weak: {
-    name: 'Weak letters', sample: '',
-    drill: () => {
-      const order = met().slice().sort((a, b) => weight(progress, b) - weight(progress, a));
-      return hear({ pool: order.slice(0, 10), focus: order.slice(0, 5), mode: 'count', count: 30 });
-    },
-  },
-  all: { name: 'All my letters', sample: 'A-Z', drill: () => hear({ pool: met(), mode: 'count', count: 40 }) },
+  weak: { name: 'Weak letters', sample: '', drill: () => shaky(weakest(/^[A-Z]$/)) },
+  'weak-numbers': { name: 'Weak numbers', sample: '', drill: () => shaky(weakest(/^\d$/)) },
+  all: { name: 'Everything so far', sample: 'A-9', drill: () => hear({ pool: met(), mode: 'count', count: 40 }) },
   words: { name: 'Words', sample: 'THE', drill: () => copy({ kind: 'copy', ...text('words', 20) }) },
   calls: { name: 'Callsigns', sample: 'W1AW', drill: () => copy({ kind: 'copy', ...text('calls', 20) }) },
   exchanges: { name: 'Exchanges', sample: '5NN 042', drill: () => copy({ kind: 'copy', ...text('exchanges', 20) }) },
@@ -64,9 +66,9 @@ export function play(): View {
   const turn = (to: number) => cards.forEach((c, x) => c.classList.toggle('on', x === to));
   turn(0);
   const timer = window.setInterval(() => turn(++n % cards.length), 3600);
-  const weak = met().slice().sort((a, b) => weight(progress, b) - weight(progress, a)).slice(0, 3).map(label).join(' ');
+  const weak: Record<string, string> = { weak: weakest(/^[A-Z]$/).slice(0, 3).join(' '), 'weak-numbers': weakest(/^\d$/).slice(0, 3).join(' ') };
   const list = (byKey: boolean, ...more: [string, string, string][]) => h('ul', { class: 'chips' },
-    ...[...Object.entries(DRILLS).filter(([, d]) => !!d.byKey === byKey).map(([id, d]): [string, string, string] => [id, d.name, id === 'weak' ? weak : d.sample]), ...more].map(([id, name, sample]) =>
+    ...[...Object.entries(DRILLS).filter(([, d]) => !!d.byKey === byKey).map(([id, d]): [string, string, string] => [id, d.name, weak[id] ?? d.sample]), ...more].map(([id, name, sample]) =>
       h('li', {}, h('a', { href: `#/practice/${id}` }, h('b', {}, sample), h('small', {}, name)))));
   const mine = savedModes();
   return {

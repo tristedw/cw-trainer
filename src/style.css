@@ -304,11 +304,12 @@ h2 small { font-weight: 500; }
 .talk .wave i { width: 5px; }
 .talk b:empty, .talk li:not(.live) .wave:has(+ b:not(:empty)) { display: none; }
 .talk .ok { background: var(--good-lcd); }
-.talk .slip { background: var(--bad-lcd); }
-.talk .slip b { text-decoration: line-through; }
+.talk li.slip { background: var(--bad-lcd); }
+.talk li.slip b { text-decoration: line-through; }
 .talk small { font-size: inherit; }
 .by-hand > span > span { opacity: 0.55; }
-.by-hand .sent, .by-hand .next { opacity: 1; }
+.by-hand .slip { text-decoration: line-through; }
+.by-hand .sent, .by-hand .slip, .by-hand .next { opacity: 1; }
 .by-hand .next { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
 .help { font-size: 5rem; line-height: 1; }
 .help:empty { display: none; }

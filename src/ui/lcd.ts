@@ -116,7 +116,10 @@ export function lcd() {
     mark(i: number, as: 'sent' | 'slip' | 'next') {
       const cols = [...glyphs.querySelectorAll('.col')];
       if (as === 'next') cols.forEach((c, n) => c.classList.toggle('next', n === i));
-      else cols[i]?.classList.add(as);
+      else {
+        cols[i]?.classList.remove('sent', 'slip');
+        cols[i]?.classList.add(as);
+      }
     },
     tone(t: Tone) {
       el.dataset.tone = t;
