@@ -16,7 +16,7 @@ export const mine = () => {
   const s = seen(progress).filter((c) => c.length === 1 && /[A-Z0-9]/.test(c));
   return s.length >= 4 ? s : LESSONS[0].chars;
 };
-const choose = (not: string[] = [], pool = mine()) => {
+export const choose = (not: string[] = [], pool = mine()) => {
   const from = pool.filter((c) => !not.includes(c));
   return pickWeighted(Math.random, from.length ? from : pool, (c) => weight(progress, c));
 };
@@ -30,7 +30,7 @@ interface Game {
   start: (f: Frame_, score: Scorer, end: (n: number, missed: string[]) => void) => () => void;
 }
 
-function cabinet({ title, id, change, start }: Game): View {
+export function cabinet({ title, id, change, start }: Game): View {
   const f = frame({ exit: '#/play' });
   let stop: (() => void) | undefined;
   const clear = () => {

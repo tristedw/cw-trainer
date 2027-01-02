@@ -2,6 +2,7 @@ import { applySettings, compose, hush, progress, replaceProgress, saveSettings, 
 import { fx } from '../audio/fx';
 import { dayKey, empty, parseProgress } from '../core/progress';
 import { LIMITS, type Theme } from '../settings';
+import { station } from './contest';
 import { button, h, label, slider, volumeDial, type View } from './dom';
 import { icon } from './icons';
 import { keypad } from './keypad';
@@ -77,6 +78,7 @@ export function settingsPage(): View {
     leave: () => (pad?.close(), hush()),
     el: h('div', { class: 'page settings' },
       h('h1', { class: 'sr-only' }, 'Settings'),
+      h('section', { class: 'stage' }, h('h2', {}, icon('me'), 'Your station'), station().el),
       h('section', { class: 'stage' }, h('h2', {}, icon('sound'), 'Sound'), speeds,
         h('div', { class: 'ticks' }, tick('fx', 'Game sounds', () => fx('right')), tick('lamp', 'Flash a light', demo), tick('buzz', 'Vibrate (Android)', demo))),
       h('section', { class: 'stage' }, h('h2', {}, icon('key'), 'Sending'),

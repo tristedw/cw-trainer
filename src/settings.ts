@@ -36,7 +36,7 @@ export const LIMITS = {
   charWpm: [15, 50],
   overallWpm: [5, 50],
   pitch: [300, 1000],
-  sendWpm: [5, 40],
+  sendWpm: [5, 50],
   volume: [0, 100],
   keyVolume: [0, 100],
   gap: [0, 5],

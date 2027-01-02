@@ -1,10 +1,10 @@
 import { saveSettings, settings } from '../app';
 import { Sidetone } from '../audio/sidetone';
 import { readCode, restAfter, splits } from '../core/key';
+import type { Mark } from '../core/paddle';
 import { LIMITS } from '../settings';
 import { h, slider } from './dom';
-
-type Mark = '.' | '-';
+import { onPaddle, paddleLine, paddleSpeed } from './paddle';
 
 export interface Keyed {
   text: string;
@@ -40,35 +40,66 @@ export function keypad({ onChar, onSpace, wanted, upcoming, live, onDown }: Opti
   let endsAt = 0;
   let timer = 0;
   let space = 0;
+  let spaceDue = false;
 
   function finish() {
     clearTimeout(timer);
     const c = { code, text: readCode(code) };
     code = '';
     onChar(c);
-    if (onSpace) space = window.setTimeout(onSpace, WORD);
+    if (!onSpace) return;
+    spaceDue = true;
+    space = window.setTimeout(spaced, WORD);
+  }
+  function spaced() {
+    spaceDue = false;
+    onSpace?.();
   }
 
-  /** Sends one, no matter what. Whether it was right is somebody else's job. */
-  function send(mark: Mark, fresh = true) {
-    const dit = 1200 / settings.sendWpm;
-    const quiet = (performance.now() - endsAt) / dit;
+  const hold = () => {
     onDown?.();
     clearTimeout(timer);
     clearTimeout(space);
-    let options = wanted?.();
-    if (fresh && code && options && splits(code, mark, options, upcoming?.() ?? [], quiet)) {
-      finish();
-      clearTimeout(space);
-      options = wanted?.();
-    }
-    left = tone.add(mark === '.' ? 1 : 3, settings.sendWpm);
-    endsAt = performance.now() + left * 1000;
+  };
+
+  /** Ends the letter before this one if it was over, and says what could be next. */
+  function split(mark: Mark, quiet: number): string[] | undefined {
+    const options = wanted?.();
+    if (!code || !options || !splits(code, mark, options, upcoming?.() ?? [], quiet)) return options;
+    finish();
+    clearTimeout(space);
+    return wanted?.();
+  }
+
+  function keep(mark: Mark, options: string[] | undefined, rest: (usual: number) => number) {
     last = mark;
     if (options && !options.length) return void (code = '');
     code += mark;
     live?.(code);
-    timer = window.setTimeout(finish, left * 1000 + restAfter(code, options, dit));
+    timer = window.setTimeout(finish, rest(restAfter(code, options, 1200 / settings.sendWpm)));
+  }
+
+  /** Sends one, no matter what. Whether it was right is somebody else's job. */
+  function send(mark: Mark, fresh = true) {
+    const quiet = (performance.now() - endsAt) / (1200 / settings.sendWpm);
+    hold();
+    const options = fresh ? split(mark, quiet) : wanted?.();
+    left = tone.add(mark === '.' ? 1 : 3, settings.sendWpm);
+    endsAt = performance.now() + left * 1000;
+    keep(mark, options, (usual) => left * 1000 + usual);
+  }
+
+  /** One from a real paddle. The keyer does the spacing there, so with nothing asked for the rests say where letters and words end. */
+  function paddled(mark: Mark, quiet: number) {
+    if (!wanted && code && quiet >= 2) finish();
+    if (!wanted && spaceDue && quiet >= 5) spaced();
+    clearTimeout(space);
+    const options = split(mark, quiet);
+    endsAt = performance.now();
+    keep(mark, options, (usual) => (wanted ? usual : Math.min(usual, Math.max(400, 4800 / settings.sendWpm))));
+    const { pad } = pads.find((p) => p.mark === mark)!;
+    pad.classList.add('down');
+    setTimeout(() => pad.classList.remove('down'), 90);
   }
 
   // Held keys repeat like an electronic keyer, and both together take turns.
@@ -108,7 +139,7 @@ export function keypad({ onChar, onSpace, wanted, upcoming, live, onDown }: Opti
     // enter on the focused button, or a screen reader
     pad.addEventListener('click', (e) => e.detail === 0 && send(mark));
     pad.addEventListener('contextmenu', (e) => e.preventDefault());
-    return { pad, arrow, codes: codes as readonly string[], down, up };
+    return { pad, mark, arrow, codes: codes as readonly string[], down, up };
   });
 
   const onKey = (e: KeyboardEvent) => {
@@ -127,18 +158,37 @@ export function keypad({ onChar, onSpace, wanted, upcoming, live, onDown }: Opti
   window.addEventListener('keyup', onUp);
   window.addEventListener('blur', letGo);
 
-  const speed = slider('Keyer speed', settings.sendWpm, LIMITS.sendWpm, 'wpm', (v) => ((settings.sendWpm = v), saveSettings()));
-  // give the arrows back to the keys once the slider is let go
-  speed.addEventListener('pointerup', () => (document.activeElement as HTMLElement | null)?.blur());
+  const dial = () => {
+    const el = slider('Keyer speed', settings.sendWpm, LIMITS.sendWpm, 'wpm', (v) => ((settings.sendWpm = v), saveSettings()), 1, paddleSpeed);
+    // give the arrows back to the keys once the slider is let go
+    el.addEventListener('pointerup', () => (document.activeElement as HTMLElement | null)?.blur());
+    return el;
+  };
+  let speed = dial();
+  const line = paddleLine(() => {
+    const next = dial();
+    speed.replaceWith(next);
+    speed = next;
+  });
+
+  let rest = 0;
+  const unplug = onPaddle({
+    down: (quiet) => ((rest = quiet), hold(), tone.on()),
+    up: (mark) => (tone.off(), paddled(mark, rest)),
+    tap: (mark, quiet) => (hold(), paddled(mark, quiet)),
+    drop: () => tone.off(),
+  });
 
   return {
-    el: h('div', { class: 'sending' }, h('div', { class: 'keys' }, ...pads.map((p) => p.pad)), speed),
+    el: h('div', { class: 'sending' }, h('div', { class: 'keys' }, ...pads.map((p) => p.pad)), h('div', { class: 'speed' }, speed, line.el)),
     clear() {
       clearTimeout(timer);
       code = '';
     },
     close() {
       letGo();
+      unplug();
+      line.close();
       clearTimeout(timer);
       clearTimeout(space);
       window.removeEventListener('keydown', onKey);

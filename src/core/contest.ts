@@ -1,10 +1,10 @@
-import { callsign, cut, prefixOf, regionFor, someName, uncut, zoneOf, type Places } from './content';
+import { callsign, cut, letterGroup, prefixOf, regionFor, someName, uncut, zoneOf, type Places } from './content';
 import { encode } from './morse';
 import { between, pick, type Random } from './random';
 import { schedule, timing } from './timing';
 
 /** What gets traded after the call */
-export const STYLES = ['serial', 'pota', 'names', 'zone', 'power', 'call'] as const;
+export const STYLES = ['serial', 'pota', 'names', 'zone', 'power', 'call', 'group'] as const;
 export type Style = (typeof STYLES)[number];
 
 export interface ContestSetup {
@@ -49,6 +49,8 @@ export interface ContestSetup {
   ramp?: boolean;
   /** Receiver filter, in Hz */
   filter?: number;
+  /** Points out a busted call as soon as it is sent */
+  reveal?: boolean;
 }
 
 /** Fills in whatever a setup leaves out. */
@@ -56,7 +58,7 @@ export function complete(s: ContestSetup): Required<ContestSetup> {
   const single = s.callers <= 1;
   return {
     work: 'run', myPower: '100', spread: 12, tones: single ? 60 : 250, weakest: single ? 70 : 30, cuts: 50, repeats: s.lids ? 20 : 6,
-    patience: 4, serials: 1200, places: 'all', portable: false, ramp: false, filter: 500, ...s,
+    patience: 4, serials: 1200, places: 'all', portable: false, ramp: false, filter: 500, reveal: true, ...s,
   };
 }
 
@@ -83,6 +85,7 @@ interface Station {
   name: string;
   region: string;
   power: string;
+  group: string;
   cuts: boolean;
   lid: boolean;
   /** Will ask for our number again once */
@@ -163,6 +166,8 @@ export interface Game {
   sent(text: string, now: number): void;
   logQso(call: string, nr: string, now: number): LogEntry;
   tick(now: number): Transmission[];
+  /** The real call, if this looks like a bad copy of one that is on the air */
+  meant(call: string): string | undefined;
 }
 
 /** What running and hunting share: making up stations, the log and the score. */
@@ -176,11 +181,13 @@ abstract class Base implements Game {
   protected sending = false;
   private used = new Set<string>();
   private nextQrm: number;
+  private myGroup: string;
 
   constructor(setup: ContestSetup, protected r: Random) {
     this.setup = complete(setup);
     this.wpm = setup.wpm;
     this.nextQrm = between(r, 10, 25);
+    this.myGroup = letterGroup(3, r);
   }
 
   abstract get anyone(): boolean;
@@ -196,6 +203,7 @@ abstract class Base implements Game {
       case 'names': return `${myName} ${myRegion}`;
       case 'zone': return `5NN ${zoneOf(myCall)}`;
       case 'power': return `5NN ${myPower}`;
+      case 'group': return `5NN ${this.myGroup}`;
       case 'call': return '5NN';
     }
   }
@@ -215,6 +223,7 @@ abstract class Base implements Game {
       case 'names': return `${s.name} ${s.region}`;
       case 'zone': return `5NN ${zoneOf(s.call)}`;
       case 'power': return `5NN ${s.cuts ? cut(s.power) : s.power}`;
+      case 'group': return `5NN ${s.group}`;
       case 'call': return '5NN';
     }
   }
@@ -228,6 +237,7 @@ abstract class Base implements Game {
       case 'names': return got === s.name + s.region;
       case 'zone': return Number(got) === zoneOf(s.call);
       case 'power': return got === s.power || uncut(got) === s.power;
+      case 'group': return got === s.group;
       case 'call': return true;
     }
   }
@@ -236,6 +246,13 @@ abstract class Base implements Game {
     const good = this.log.filter((q) => q.status === 'ok');
     const multipliers = new Set(good.map((q) => prefixOf(q.call))).size;
     return { qsos: good.length, multipliers, total: good.length * multipliers, raw: this.log.length };
+  }
+
+  meant(call: string): string | undefined {
+    const on = this.stations.filter((s) => (s.state === 'calling' && s.at < Infinity) || s.state === 'working' || s.state === 'worked').map((s) => s.call);
+    if (!call || on.includes(call)) return undefined;
+    const [best] = on.map((c) => [distance(call, c), c] as const).sort((a, b) => a[0] - b[0]);
+    return best && best[0] <= Math.ceil(best[1].length / 2) ? best[1] : undefined;
   }
 
   /** Writes a contact down and checks it against what really happened. */
@@ -255,6 +272,7 @@ abstract class Base implements Game {
     };
     this.log.push(entry);
     this.serial++;
+    this.myGroup = letterGroup(3, this.r);
     if (this.setup.ramp) this.wpm = Math.min(50, Math.max(10, this.wpm + (entry.status === 'ok' ? 1 : -1)));
     return entry;
   }
@@ -286,6 +304,7 @@ abstract class Base implements Game {
       name: someName(this.r),
       region: regionFor(call, this.r),
       power: pick(this.r, ['5', '100', '100', '100', '200', '400', '500', '599', '1000', 'KW']),
+      group: letterGroup(3, this.r),
       nr: Math.min(serials, Math.floor(between(this.r, 1, 1 + this.r() * serials))),
       cuts: this.r() < cuts / 100,
       lid: lids && this.r() < 0.25,

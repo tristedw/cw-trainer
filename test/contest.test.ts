@@ -158,3 +158,25 @@ test('hunting: beaten to it, then getting through', () => {
   }
   expect(beaten).toBeGreaterThan(0);
 });
+
+test('knows which call a bad copy was meant to be', () => {
+  const c = new Contest(setup, seeded(3));
+  c.sent('CQ TEST VE7TXK', 1);
+  const { heard } = listen(c, 1);
+  const real = heard[0].split(' ')[0];
+  expect(c.meant(real)).toBeUndefined();
+  expect(c.meant(`${real.slice(0, -1)}${real.endsWith('X') ? 'Y' : 'X'}`)).toBe(real);
+  expect(c.meant('QQ0QQQ')).toBeUndefined();
+});
+
+test('trades letter groups', () => {
+  const c = new Contest({ ...setup, style: 'group' }, seeded(3));
+  expect(c.mine()).toMatch(/^5NN [A-Z]{3}$/);
+  c.sent('CQ TEST VE7TXK', 1);
+  const first = listen(c, 1);
+  const call = first.heard[0];
+  c.sent(`${call} ${c.mine()}`, first.now + 1);
+  const second = listen(c, first.now + 1);
+  const sent = second.heard.join(' ').match(/5NN ([A-Z]{3})\b/)![1];
+  expect(c.logQso(call, sent, second.now).status).toBe('ok');
+});

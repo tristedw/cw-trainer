@@ -11,6 +11,8 @@ export interface Result {
   total: number;
   /** Letters, words or calls to go over again */
   missed: string[];
+  /** What they had for some of those */
+  wrote?: Record<string, string>;
   pass: boolean;
   /** Shown big in place of the share they got right */
   headline?: string;
@@ -88,7 +90,7 @@ export function ending(f: Frame_, r: Result, score: Scorer, { passed, buttons }:
   const again = r.missed.slice(0, 10).map((m) => h('button', { type: 'button', class: 'missed', onclick: () => {
     f.lcd.show(m);
     void f.lcd.play(compose(m, { charWpm: settings.charWpm, overallWpm: Math.min(settings.charWpm, 15) }));
-  } }, icon('sound'), label(m)));
+  } }, icon('sound'), r.wrote?.[m] ? h('del', {}, r.wrote[m]) : '', label(m)));
   f.body.replaceChildren(won.children.length ? won : '', again.length ? h('div', { class: 'row center', 'aria-label': 'Missed, press to hear' }, ...again) : '', h('div', { class: 'row center' }, ...buttons));
   buttons[0]?.focus({ preventScroll: true });
 }

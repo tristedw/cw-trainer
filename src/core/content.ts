@@ -78,6 +78,25 @@ export function wordOfTheDay(r: Random): string {
 }
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const DIGITS = '0123456789';
+/** Random characters that spell nothing. */
+export const randomGroup = (chars: readonly string[], length: number, r: Random): string => Array.from({ length }, () => pick(r, chars)).join('');
+export const letterGroup = (length: number, r: Random): string => randomGroup([...LETTERS], length, r);
+
+// the ones people mix up, by sound
+const CLOSE = ['EISH5', 'TMO0', 'AUV4', 'NDB6', 'RLFP', 'WJ1', 'KCYQ', 'GZ7', 'X/=', '3V2U', '89'];
+/** The same text with a letter or two swapped for one that sounds like it. */
+export function lookalike(text: string, r: Random): string {
+  const out = [...text];
+  for (let n = r() < 0.6 ? 1 : 2; n > 0; n--) {
+    const i = Math.floor(r() * out.length);
+    const set = /\d/.test(out[i]) ? DIGITS : LETTERS;
+    if (!set.includes(out[i])) continue;
+    const near = CLOSE.filter((s) => s.includes(out[i])).join('');
+    out[i] = pick(r, [...(r() < 0.75 ? near : set)].filter((c) => set.includes(c)).concat(out[i]));
+  }
+  return out.join('');
+}
 
 /** CQ zone for countries that only have one. */
 const ZONES: Record<string, number> = {
@@ -135,7 +154,7 @@ export const uncut = (n: string) => n.toUpperCase().replace(/[TO]/g, '0').replac
 
 const number = (r: Random) => String(Math.floor(between(r, 1, 10 ** Math.ceil(between(r, 0, 4))))).padStart(3, '0');
 
-export type TextKind = 'words' | 'shorthand' | 'calls' | 'numbers' | 'phrases' | 'exchanges';
+export type TextKind = 'words' | 'shorthand' | 'calls' | 'numbers' | 'phrases' | 'exchanges' | 'letters' | 'digits' | 'mixed' | 'prefixes' | 'names' | 'towns';
 
 const PHRASES: ((r: Random) => string)[] = [
   (r) => `NAME HR IS ${pick(r, NAMES)}`,
@@ -160,6 +179,12 @@ export function makeText(kind: TextKind, r: Random, words: readonly string[] = A
     case 'shorthand': return pick(r, Object.keys(SHORTHAND));
     case 'calls': return callsign(r);
     case 'numbers': return number(r);
+    case 'letters': return randomGroup([...LETTERS], 5, r);
+    case 'digits': return randomGroup([...DIGITS], 5, r);
+    case 'mixed': return randomGroup([...LETTERS, ...DIGITS], 5, r);
+    case 'prefixes': return prefixOf(callsign(r));
+    case 'names': return pick(r, NAMES);
+    case 'towns': return pick(r, TOWNS);
     case 'phrases': return pick(r, PHRASES)(r);
     case 'exchanges': return `5NN ${r() < 0.5 ? cut(number(r)) : number(r)}`;
   }

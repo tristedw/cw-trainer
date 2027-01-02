@@ -11,6 +11,7 @@ import { button, go, h, iconButton, label, slider, type View } from './dom';
 import { climb, copy, hear, meet, qso, send, sendText } from './drills';
 import { falling, sprint, word } from './games';
 import { icon } from './icons';
+import { catchIt, echo, pairs, pickOut, square } from './minigames';
 
 const TITLES: Record<Kind, string> = { listen: 'Custom listening', send: 'Custom sending', game: 'Custom game', contest: 'Custom contest' };
 const random = Math.random;
@@ -32,7 +33,7 @@ function source(c: Texting): { make: () => string; chars?: string[] } {
       const words = tidyWords(c.own);
       return { make: () => pick(random, words), chars: ALL_CHARS.filter((x) => x.length === 1 && words.some((w) => w.includes(x))) };
     }
-    case 'calls': case 'exchanges': case 'numbers': case 'shorthand': case 'phrases': {
+    case 'calls': case 'exchanges': case 'numbers': case 'shorthand': case 'phrases': case 'prefixes': case 'names': case 'towns': {
       const kind = c.what;
       return { make: () => makeText(kind, random) };
     }
@@ -45,7 +46,8 @@ function trouble(kind: Kind, setup: Setups[Kind]): string {
   if (kind === 'contest') return '';
   if (kind === 'game') {
     const c = setup as GameSetup;
-    return c.game === 'word' || (c.game === 'climb' && c.climbs !== 'groups') || c.chars.length > 1 ? '' : 'Pick at least two letters.';
+    const uses = FIELDS.game.find((f) => f.type === 'chars')?.when?.(c);
+    return !uses || c.chars.filter((x) => c.game !== 'square' || x.length === 1).length > 1 ? '' : 'Pick at least two letters.';
   }
   const c = setup as ListenSetup | SendSetup;
   if (c.what === 'own' && !tidyWords(c.own).length) return 'Type a few words first.';
@@ -101,6 +103,11 @@ function start(kind: Kind, setup: Setups[Kind], change: () => void, again: () =>
         case 'fall': case 'fall-key': return falling(c.game === 'fall-key', c, change);
         case 'sprint': return sprint(c, change);
         case 'word': return word(c, again, change);
+        case 'pairs': return pairs(c, change);
+        case 'echo': return echo(c, change);
+        case 'square': return square(c, change);
+        case 'catch': return catchIt(c, change);
+        case 'pick': return pickOut({ ...c, make: source({ what: c.climbs, chars: c.climbs === 'groups' ? c.chars : ALL_CHARS, own: '', group: 5 }).make }, change);
         case 'climb': {
           const { make, chars } = source({ what: c.climbs, chars: c.climbs === 'groups' ? c.chars : ALL_CHARS, own: '', group: 5 });
           const abc = ALL_CHARS.filter((x) => /^[A-Z]$/.test(x));
@@ -221,8 +228,8 @@ export function custom(kind: Kind, id?: string): View {
     }
     const el = h('form', { class: 'page setup custom' },
       h('header', {}, iconButton('close', 'Leave', go('#/play')), h('h1', {}, mode?.name ?? TITLES[kind])),
-      ...fields(kind, setup),
       me?.el ?? '',
+      ...fields(kind, setup),
       h('div', { class: 'keep' }, h('div', {}, h('label', { for: 'mode-name' }, 'Save it as'), name), button('Save', save, '', 'check'),
         mode && button('Delete', () => {
           progress.custom.modes = progress.custom.modes.filter((m) => m !== mode && m.id !== mode.id);

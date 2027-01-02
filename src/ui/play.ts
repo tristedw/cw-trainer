@@ -11,6 +11,7 @@ import type { Drill } from './desk';
 import { falling, sprint, word } from './games';
 import { icon } from './icons';
 import { keypad } from './keypad';
+import { catchIt, echo, pairs, pickOut, square } from './minigames';
 
 const text = (kind: TextKind, count: number) => ({ text: kind, count });
 const met = () => {
@@ -33,9 +34,19 @@ const DRILLS: Record<string, Drilling> = {
   words: { name: 'Words', sample: 'THE', drill: () => copy({ kind: 'copy', ...text('words', 20) }) },
   calls: { name: 'Callsigns', sample: 'W1AW', drill: () => copy({ kind: 'copy', ...text('calls', 20) }) },
   exchanges: { name: 'Exchanges', sample: '5NN 042', drill: () => copy({ kind: 'copy', ...text('exchanges', 20) }) },
+  letters: { name: 'Letter groups', sample: 'XKRTL', drill: () => copy({ kind: 'copy', ...text('letters', 15) }) },
+  digits: { name: 'Number groups', sample: '40718', drill: () => copy({ kind: 'copy', ...text('digits', 15) }) },
+  mixed: { name: 'Mixed groups', sample: 'K3X7R', drill: () => copy({ kind: 'copy', ...text('mixed', 15) }) },
+  prefixes: { name: 'Prefixes', sample: 'VE7', drill: () => copy({ kind: 'copy', ...text('prefixes', 20) }) },
+  names: { name: 'Names', sample: 'BOB', drill: () => copy({ kind: 'copy', ...text('names', 20) }) },
+  shorthand: { name: 'Shorthand', sample: 'QTH', drill: () => copy({ kind: 'copy', ...text('shorthand', 20) }) },
+  phrases: { name: 'Phrases', sample: 'WX RAIN', drill: () => copy({ kind: 'copy', ...text('phrases', 10) }) },
   contact: { name: 'Contacts', sample: 'NAME BOB', drill: () => qso(3) },
   'send-letters': { name: 'Letters', sample: 'K', byKey: true, drill: () => send(met(), [], 20) },
   'send-words': { name: 'Words', sample: 'THE', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('words', 10) }) },
+  'send-groups': { name: 'Letter groups', sample: 'XKRTL', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('letters', 10) }) },
+  'send-digits': { name: 'Number groups', sample: '40718', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('digits', 10) }) },
+  'send-shorthand': { name: 'Shorthand', sample: 'QTH', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('shorthand', 10) }) },
   'send-calls': { name: 'Callsigns', sample: 'W1AW', byKey: true, drill: () => sendText({ kind: 'sendText', ...text('calls', 10) }) },
 };
 
@@ -47,6 +58,11 @@ const DEMOS: Record<string, () => HTMLElement> = {
   'fall-key': () => h('div', { class: 'demo d-key' }, i('', 'N'), h('span', {}, h('b', { class: 'dah' }), h('b', { class: 'dit' }))),
   sprint: () => h('div', { class: 'demo d-sprint' }, h('b', {}, '60')),
   climb: () => h('div', { class: 'demo d-climb' }, ...[20, 24, 28, 32, 36].map((_, n) => i(`--d:${n}`))),
+  pairs: () => h('div', { class: 'demo d-pairs' }, ...['', 'K', '', '', '', 'K'].map((c) => i('', c))),
+  echo: () => h('div', { class: 'demo d-echo' }, ...['E', 'T', 'A', 'N'].map((c, n) => i(`--d:${n}`, c))),
+  pick: () => h('div', { class: 'demo d-pick' }, ...['W1AW', 'W1UW', 'J1AW', 'W1AJ'].map((c) => i('', c))),
+  square: () => h('div', { class: 'demo d-square' }, ...Array.from({ length: 15 }, () => i())),
+  catch: () => h('div', { class: 'demo d-catch' }, ...['R', 'D', 'K', 'N'].map((c, n) => i(`--d:${n}`, c))),
   contest: () => h('div', { class: 'demo d-contest' }, i('--d:0', 'CQ'), i('--d:1', 'W1AW'), i('--d:2', '5NN')),
 };
 const best = (id: string) => (progress.games[id] ? String(progress.games[id]) : '');
@@ -56,6 +72,11 @@ const GAMES: [id: string, name: string, href: string, best: () => string][] = [
   ['fall-key', 'Knock them out', '#/arcade/fall-key', () => best('fall-key')],
   ['sprint', 'Sixty seconds', '#/arcade/sprint', () => best('sprint')],
   ['word', 'Word of the day', '#/arcade/word', () => (progress.words[dayKey(new Date())] ? `${progress.words[dayKey(new Date())]} wpm` : '')],
+  ['pairs', 'Pairs', '#/arcade/pairs', () => best('pairs')],
+  ['echo', 'Repeat it', '#/arcade/echo', () => best('echo')],
+  ['pick', 'Pick the call', '#/arcade/pick', () => best('pick')],
+  ['square', 'Find the square', '#/arcade/square', () => best('square')],
+  ['catch', 'Catch the letter', '#/arcade/catch', () => best('catch')],
   ['climb', 'Callsign climb', '#/practice/climb', () => (progress.topCall ? `${progress.topCall} wpm` : '')],
 ];
 
@@ -93,6 +114,11 @@ export function arcade(id: string): View {
     case 'fall': return falling(false);
     case 'fall-key': return falling(true);
     case 'sprint': return sprint();
+    case 'pairs': return pairs();
+    case 'echo': return echo();
+    case 'pick': return pickOut();
+    case 'square': return square();
+    case 'catch': return catchIt();
     default: return play();
   }
 }

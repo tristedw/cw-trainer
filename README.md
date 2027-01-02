@@ -22,15 +22,15 @@ Made by Tristan Edwards, VE7TXK. I built it to learn CW myself.
 
 **Progress.** Every letter has a meter to fill, and quick answers fill it faster. Stars for clean runs, challenges that start over after three misses, XP, ranks, a daily goal, a streak, badges and countries to collect.
 
-**Drills.** Weak letters, weak numbers, words, callsigns and your own text. What you miss comes back more often.
+**Drills.** Weak letters, weak numbers, letter and number groups, words, callsigns, prefixes, names, shorthand and your own text. What you miss comes back more often.
 
-**Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it.
+**Games.** Falling letters, the same by key, a one minute sprint, a callsign climb and a word of the day that gets faster each time you get it. Match pairs by ear, repeat a growing string, pick the right call out of four close ones, find the square, or hit the button when your letter goes by.
 
-**Contest.** Call CQ and work whoever answers, or tune around and answer theirs. Watch one contact first if it's all new. A strip shows which part you're on. One big button always says what it's about to send, and the first two contacts are captioned. Trade numbers, zones, states, power, names or just calls. Set the speed, callers, signals, filter, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
+**Contest.** Call CQ and work whoever answers, or tune around and answer theirs. Watch one contact first if it's all new. A strip shows which part you're on. One big button always says what it's about to send, and the first two contacts are captioned. Trade numbers, zones, states, power, names or just calls. Get a call or number wrong and it shows yours next to theirs with the difference marked. Press enter on half a call and keep typing, the rest goes out as you type it. Set the speed, callers, signals, filter, noise, fading and interference. Stations only send what they need to, get impatient, and repeat when asked. Trade serial numbers, parks reports or names, from the keyboard or by sending it yourself.
 
 **Your own.** Listening, sending, games and contests all have a custom page with every setting on it. Pick the letters, type your own words, set the speeds and lengths, then save it under a name.
 
-**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. It sends exactly what you key and checks the letter after. Nothing is graded on timing, the first two slips on a letter are free, and in a word you can just send the letter again.
+**Sending.** One key for dit and one for dah. That's the left and right arrows on a keyboard and two big buttons on a phone. Tap for one, hold to keep them coming like an electronic keyer, squeeze both to alternate. The speed slider sits right under them. It sends exactly what you key and checks the letter after. Plug in the [remote keyer](https://github.com/tristedw/remote-cw-keyer) and a real paddle works everywhere the two keys do. Nothing is graded on timing, the first two slips on a letter are free, and in a word you can just send the letter again.
 
 **Settings.** Volume for the band and your own sidetone, pitch, letter and overall speed, light, dark and high contrast colours, text size, extra answer time, and a lamp or vibration that follows the tone.
 
@@ -55,6 +55,8 @@ Letters get 3 gaps between them and words get 7. The tests send PARIS at a range
 **Audio.** JavaScript timers drift by more than a fast dit can take, so none are used for keying. The whole message goes onto the Web Audio clock before the first dit and the browser's audio thread does the rest. Each edge is a 5 ms raised cosine, since switching a tone on instantly makes a click.
 
 **Reading your sending.** The key never waits for the right dit or dah, it sends what you press. Knowing which letter was asked for only helps to find where one ends, so letters can run together or drag without being misread. In a contest by hand, the other station answers what you really sent.
+
+**Paddle.** The remote keyer sends key down and up over USB serial, which Chrome and Edge can read after you press Connect paddle once. Without that, its keyboard codes still get read in any browser, just with no tone from the page. The port is let go when the tab is hidden, and the keyer goes back to keying the radio as soon as another window is in front.
 
 **Contest.** The simulator has no audio or page code in it. It takes text and the time, and gives back who sends what and when. Random choices come from a seeded generator, so a whole run can be replayed in a test.
 
@@ -88,7 +90,7 @@ npm run build    # type check and build to dist/
 ## Related
 
 - [cw-decoder](https://github.com/tristedw/cw-decoder) decodes CW off the air in the browser
-- [remote-cw-keyer](https://github.com/tristedw/remote-cw-keyer) sends CW to a remote station from a paddle
+- [remote-cw-keyer](https://github.com/tristedw/remote-cw-keyer) sends CW to a remote station from a paddle, and plugs in here too
 
 ## Thanks
 
