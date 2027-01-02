@@ -30,7 +30,7 @@ const SIDES = [
 const REST = 650;
 const WORD = 1700;
 /** After a slip the rest of that letter is usually on its way already. */
-const SETTLE = 350;
+const SETTLE = 220;
 
 /** Lines the next one up a touch early so a late timer never leaves a gap. */
 const AHEAD = 20;
@@ -82,17 +82,24 @@ export function keypad({ onChar, onSpace, wanted, live, onDown }: Options) {
   let repeat = 0;
   let last: Mark = '.';
   let left = 0;
+  /** The letter is over. A finger still on its way up must not leak into the next one. */
+  const drop = () => (clearTimeout(repeat), held.clear());
   const again = () => {
     clearTimeout(repeat);
     repeat = window.setTimeout(() => {
-      if (!held.size) return;
-      if (send(held.size === 2 ? (last === '.' ? '-' : '.') : [...held][0])) again();
+      const turn: Mark = last === '.' ? '-' : '.';
+      const options = wanted?.();
+      // holding on a bit long is never a mistake: a repeat only goes out if it fits the letter
+      const next = [turn, last].find((m) => held.has(m) && (!options || standing(code + m, options) !== 'wrong'));
+      if (!next) return;
+      if (send(next)) again();
+      else drop();
     }, left * 1000 + 1200 / settings.sendWpm - AHEAD);
   };
   const press = (mark: Mark) => {
     held.add(mark);
     if (send(mark)) again();
-    else clearTimeout(repeat);
+    else drop();
   };
   const release = (mark: Mark) => {
     held.delete(mark);
